@@ -18,6 +18,8 @@ package com.wingify.constants
 object Constants {
     const val defaultString: String = ""
     const val PLATFORM: String = "Android"
+    /** SharedPreferences file Insights uses for locally stored Pulse survey events. */
+    const val PREFS_NAME = "vwo_survey_tracking"
 
     const val MAX_TRAFFIC_PERCENT: Int = 100
     const val MAX_TRAFFIC_VALUE: Int = 10000
@@ -138,6 +140,13 @@ object Constants {
 
     const val REGEX_SEGMENTATION_FULL =
         "$REGEX_REQUIRES_GATEWAY_SERVICE|\"custom_variable\"\\s*:\\s*\\{\\s*\"name\"\\s*:\\s*\"inlist\\([^)]*\\)\""
+
+    /**
+     * Pulse survey DSL leaf. Survey id and question id are optional: dashboard Any omits them;
+     * Insights writes per-id keys.
+     */
+    const val REGEX_SURVEY_DSL_KEY =
+        """(?:(\d+)_)?vwo_survey(Displayed|Attempted|Completed|Closed|ReachedThankyou|QuestionDisplayed|QuestionAttempted|QuestionSubmitted)(?:_(\d+))?"""
 
     const val KEY_DECISION_IS_USER_PART_OF_CAMPAIGN = "isUserPartOfCampaign"
 

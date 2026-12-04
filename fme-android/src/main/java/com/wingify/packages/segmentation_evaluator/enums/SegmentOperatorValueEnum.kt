@@ -50,12 +50,26 @@ enum class SegmentOperatorValueEnum(val value: String) {
          * @throws IllegalArgumentException if no enum constant with the given value exists.
          */
         fun fromValue(value: String): SegmentOperatorValueEnum {
+            return fromValueOrNull(value)
+                ?: throw IllegalArgumentException("No enum constant with value $value")
+        }
+
+        /**
+         * Retrieves the enum constant for the given value, or `null` when unknown.
+         *
+         * Used by segment tree walkers so bare survey leaf keys (e.g. `vwo_surveyDisplayed`)
+         * do not throw before recursion / survey adapter routing.
+         *
+         * @param value Operator name, or a bare survey leaf key.
+         * @return The matching operator, or `null` when [value] is not an operator.
+         */
+        fun fromValueOrNull(value: String): SegmentOperatorValueEnum? {
             for (operator in values()) {
                 if (operator.value == value) {
                     return operator
                 }
             }
-            throw IllegalArgumentException("No enum constant with value $value")
+            return null
         }
     }
 }

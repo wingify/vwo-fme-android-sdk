@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.90.0] - 2026-12-04
+
+### Added
+
+- Local pre-segmentation for **Pulse** (Wingify Insights Mobile) survey events. Feature flags, rollouts, and personalize rules can now target users from on-device survey activity. Configure the audience in the Wingify application; `getFlag()`, `getFlags()`, `fetchFlag()`, and `fetchFlags()` evaluate those conditions locally. No survey keys in application code, and no gateway is required.
+
+  Survey-level events: displayed, attempted, completed, closed, reached thank-you. Question-level: displayed, attempted, submitted. A condition can apply to any survey, a specific survey, any question in a survey, or a specific question.
+
+  Displayed and attempted conditions match whether the event is present. Submitted answers match exact values, wildcards, and comparison operators. NPS questions match dashboard categories **promoter** (9–10), **passive** (7–8), and **detractor** (0–6), including `lte` / `gte` / `eq` bounds on those categories. An "Other" option matches the typed answer.
+
+  Requires Insights Mobile in the same app, writing survey events for the same user id as `WingifyUserContext.id` / `VWOUserContext.id`. Missing events fail the condition; exclude users with a `not` rule in the audience.
+
 ## [1.85.0] - 2026-11-25
 
 ### Added

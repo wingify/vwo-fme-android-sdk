@@ -1,0 +1,321 @@
+{
+  "holdouts": [
+    {
+      "isGlobal": false,
+      "percentTraffic": 10,
+      "name": "New Holdout",
+      "segments": {},
+      "featureIds": [1],
+      "id": 3,
+      "metrics": [
+        {
+          "type": "CUSTOM_GOAL",
+          "id": 5002,
+          "identifier": "testEvent1"
+        }
+      ]
+    }
+  ],
+  "version": 1,
+  "accountId": 3000220,
+  "features": [
+    {
+      "status": "ON",
+      "name": "pulseFeTesting",
+      "type": "FEATURE_FLAG",
+      "key": "pulseFeTesting",
+      "id": 1,
+      "metrics": [
+        {
+          "type": "CUSTOM_GOAL",
+          "id": 1,
+          "identifier": "testEvent1"
+        }
+      ],
+      "rules": [
+        {
+          "type": "FLAG_ROLLOUT",
+          "ruleKey": "rolloutRule1",
+          "campaignId": 2,
+          "variationId": 1
+        }
+      ],
+      "impactCampaign": {}
+    }
+  ],
+  "lastUpdatedOn": 1784627294,
+  "campaigns": [
+    {
+      "status": "RUNNING",
+      "name": "pulseFeTesting : Rollout",
+      "segments": {},
+      "type": "FLAG_ROLLOUT",
+      "key": "pulseFeTesting_rolloutRule1",
+      "id": 2,
+      "variations": [
+        {
+          "variables": [
+            {
+              "type": "string",
+              "key": "varkey1",
+              "id": 1,
+              "value": "varval1"
+            },
+            {
+              "type": "string",
+              "key": "varkey2",
+              "id": 2,
+              "value": "varval2"
+            }
+          ],
+          "segments": {
+            "and": [
+              {
+                "or": [
+                  {
+                    "custom_variable": {
+                      "customVarKey": "customVarValue"
+                    }
+                  }
+                ]
+              },
+              {
+                "and": [
+                  {
+                    "and": [
+                      {
+                        "and": [
+                          {
+                            "and": [
+                              {
+                                "and": [
+                                  {
+                                    "and": [
+                                      {
+                                        "or": [
+                                          {
+                                            "vwo_surveyDisplayed": true
+                                          }
+                                        ]
+                                      },
+                                      {
+                                        "or": [
+                                          {
+                                            "vwo_surveyCompleted": true
+                                          }
+                                        ]
+                                      }
+                                    ]
+                                  },
+                                  {
+                                    "or": [
+                                      {
+                                        "252_vwo_surveyClosed": true
+                                      }
+                                    ]
+                                  }
+                                ]
+                              },
+                              {
+                                "not": {
+                                  "or": [
+                                    {
+                                      "252_vwo_surveyCompleted": true
+                                    }
+                                  ]
+                                }
+                              }
+                            ]
+                          },
+                          {
+                            "or": [
+                              {
+                                "252_vwo_surveyQuestionAttempted_1780": true
+                              }
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "or": [
+                          {
+                            "252_vwo_surveyQuestionDisplayed_1790": true
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "not": {
+                      "or": [
+                        {
+                          "252_vwo_surveyQuestionSubmitted_1782": 0
+                        },
+                        {
+                          "252_vwo_surveyQuestionSubmitted_1782": 1
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "name": "Rollout-rule-1",
+          "id": 1,
+          "weight": 100
+        },
+        {
+          "variables": [
+            {
+              "type": "string",
+              "key": "varkey1",
+              "id": 1,
+              "value": "varval1"
+            },
+            {
+              "type": "string",
+              "key": "varkey2",
+              "id": 2,
+              "value": "varval2"
+            }
+          ],
+          "segments": {
+            "and": [
+              {
+                "not": {
+                  "or": [
+                    {
+                      "252_vwo_surveyQuestionSubmitted_1782": 0
+                    }
+                  ]
+                }
+              },
+              {
+                "and": [
+                  {
+                    "and": [
+                      {
+                        "or": [
+                          {
+                            "252_vwo_surveyDisplayed": true
+                          }
+                        ]
+                      },
+                      {
+                        "or": [
+                          {
+                            "252_vwo_surveyQuestionDisplayed_1782": true
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "or": [
+                      {
+                        "252_vwo_surveyQuestionAttempted_1782": true
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          "name": "pulseRolloutPositive",
+          "id": 2,
+          "weight": 100
+        },
+        {
+          "variables": [
+            {
+              "type": "string",
+              "key": "varkey1",
+              "id": 1,
+              "value": "varval1"
+            },
+            {
+              "type": "string",
+              "key": "varkey2",
+              "id": 2,
+              "value": "varval2"
+            }
+          ],
+          "segments": {
+            "and": [
+              {
+                "or": [
+                  {
+                    "vwo_surveyReachedThankyou": true
+                  }
+                ]
+              },
+              {
+                "or": [
+                  {
+                    "vwo_surveyDisplayed": true
+                  }
+                ]
+              }
+            ]
+          },
+          "name": "anySurveyConditionsDsl",
+          "id": 3,
+          "weight": 100
+        },
+        {
+          "variables": [
+            {
+              "type": "string",
+              "key": "varkey1",
+              "id": 1,
+              "value": "varval1"
+            },
+            {
+              "type": "string",
+              "key": "varkey2",
+              "id": 2,
+              "value": "varval2"
+            }
+          ],
+          "segments": {
+            "and": [
+              {
+                "or": [
+                  {
+                    "252_vwo_surveyQuestionSubmitted_1783": "wildcard(*this is multi line*)"
+                  }
+                ]
+              },
+              {
+                "and": [
+                  {
+                    "or": [
+                      {
+                        "252_vwo_surveyQuestionDisplayed": true
+                      }
+                    ]
+                  },
+                  {
+                    "or": [
+                      {
+                        "252_vwo_surveyQuestionSubmitted_1784": "wildcard(*this is a single line*)"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          "name": "anyQuestionConditionsDsl",
+          "id": 4,
+          "weight": 100
+        }
+      ],
+      "isAlwaysCheckSegment": false,
+      "isForcedVariationEnabled": false
+    }
+  ],
+  "sdkKey": "000000000000_MASKED_000000000000",
+  "usageStatsAccountId": 193640
+}

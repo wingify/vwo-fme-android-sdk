@@ -53,6 +53,10 @@ class SegmentEvaluator(val serviceContainer: ServiceContainer) {
     var settings: Settings? = null
     var feature: Feature? = null
 
+    private val surveyEventOperandEvaluator by lazy {
+        SurveyEventOperandEvaluator(serviceContainer)
+    }
+
     /**
      * Validates if the segmentation defined in the DSL is applicable based on the provided properties.
      * @param dsl The domain-specific language defining the segmentation rules.
@@ -60,13 +64,20 @@ class SegmentEvaluator(val serviceContainer: ServiceContainer) {
      * @return A boolean indicating if the segmentation is valid.
      */
     fun isSegmentationValid(dsl: JsonNode, properties: Map<String, Any>): Boolean {
+        // Bare survey leaves ({ "vwo_surveyDisplayed": true }, { "252_vwo_survey…": … })
+        // are not SegmentOperatorValueEnum values — route via adapter before fromValue.
+        SurveySegmentDslAdapter.normalizeToSurveyOperand(dsl)?.let { surveyOperand ->
+            return surveyEventOperandEvaluator.evaluate(surveyOperand, properties, context)
+                ?: false
+        }
+
         val entry: Map.Entry<String, JsonNode> = SegmentUtil.getKeyValue(dsl)
         val operator = entry.key
         val subDsl: JsonNode = entry.value
 
         // Evaluate based on the type of segmentation operator
         val operatorEnum: SegmentOperatorValueEnum =
-            SegmentOperatorValueEnum.Companion.fromValue(operator)
+            SegmentOperatorValueEnum.fromValueOrNull(operator) ?: return false
 
         when (operatorEnum) {
             SegmentOperatorValueEnum.NOT -> {
@@ -76,15 +87,24 @@ class SegmentEvaluator(val serviceContainer: ServiceContainer) {
 
             SegmentOperatorValueEnum.AND -> return every(subDsl, properties)
             SegmentOperatorValueEnum.OR -> return some(subDsl, properties)
-            SegmentOperatorValueEnum.CUSTOM_VARIABLE -> return SegmentOperandEvaluator(
-                serviceContainer
-            ).evaluateCustomVariableDSL(
-                subDsl,
-                properties,
-                settings?.accountId,
-                feature,
-                context
-            )
+
+
+            SegmentOperatorValueEnum.CUSTOM_VARIABLE -> {
+
+                surveyEventOperandEvaluator
+                    .evaluate(subDsl, properties, context)
+                    ?.let { return it }
+
+                return SegmentOperandEvaluator(
+                    serviceContainer
+                ).evaluateCustomVariableDSL(
+                    subDsl,
+                    properties,
+                    settings?.accountId,
+                    feature,
+                    context
+                )
+            }
 
             SegmentOperatorValueEnum.USER -> return SegmentOperandEvaluator(serviceContainer).evaluateUserDSL(
                 subDsl.toString(),
@@ -161,9 +181,10 @@ class SegmentEvaluator(val serviceContainer: ServiceContainer) {
             val fieldNames: Iterator<String> = dsl.fieldNames()
             while (fieldNames.hasNext()) {
                 val key = fieldNames.next()
-                // Check for user agent related keys
-                val keyEnum: SegmentOperatorValueEnum =
-                    SegmentOperatorValueEnum.Companion.fromValue(key)
+                // Check for leftover user-agent keys (null-safe: bare survey keys are not enum values).
+                // os and device_type are evaluated locally in isSegmentationValid.
+                val keyEnum: SegmentOperatorValueEnum? =
+                    SegmentOperatorValueEnum.fromValueOrNull(key)
                 if (keyEnum == SegmentOperatorValueEnum.BROWSER_AGENT || keyEnum == SegmentOperatorValueEnum.DEVICE) {
                     val value: JsonNode? = dsl.get(key)
 
@@ -279,9 +300,9 @@ class SegmentEvaluator(val serviceContainer: ServiceContainer) {
             val fieldNames: Iterator<String> = dsl.fieldNames()
             while (fieldNames.hasNext()) {
                 val key = fieldNames.next()
-                // Check if the DSL node contains location-related keys
-                val keyEnum: SegmentOperatorValueEnum =
-                    SegmentOperatorValueEnum.Companion.fromValue(key)
+                // Check if the DSL node contains location-related keys (null-safe for survey leaves)
+                val keyEnum: SegmentOperatorValueEnum? =
+                    SegmentOperatorValueEnum.fromValueOrNull(key)
                 if (keyEnum == SegmentOperatorValueEnum.COUNTRY || keyEnum == SegmentOperatorValueEnum.REGION || keyEnum == SegmentOperatorValueEnum.CITY) {
                     addLocationValuesToMap(dsl, locationMap)
                     // Check if the number of location keys matches the number of DSL nodes
@@ -307,7 +328,7 @@ class SegmentEvaluator(val serviceContainer: ServiceContainer) {
     fun addLocationValuesToMap(dsl: JsonNode, locationMap: MutableMap<String, Any>) {
         // Add country, region, and city information to the location map if present
         val keyEnum: SegmentOperatorValueEnum =
-            SegmentOperatorValueEnum.Companion.fromValue(dsl.fieldNames().next())
+            SegmentOperatorValueEnum.fromValueOrNull(dsl.fieldNames().next()) ?: return
         if (keyEnum == SegmentOperatorValueEnum.COUNTRY) {
             dsl.get(keyEnum.value)?.asText()?.let { locationMap[keyEnum.value] = it }
         }
@@ -380,7 +401,9 @@ class SegmentEvaluator(val serviceContainer: ServiceContainer) {
             StorageDecorator().getFeatureFromStorage(featureKey, context, storageService)
         try {
             val storageMapAsString: String =
-                WingifyClient.objectMapper.writeValueAsString(storedDataMap ?: emptyMap<String, Any>())
+                WingifyClient.objectMapper.writeValueAsString(
+                    storedDataMap ?: emptyMap<String, Any>()
+                )
             val storedData: Storage? =
                 WingifyClient.objectMapper.readValue(storageMapAsString, Storage::class.java)
 
