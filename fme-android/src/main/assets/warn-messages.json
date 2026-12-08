@@ -3,9 +3,9 @@
   "DECISION_EXPIRED": "Stored decision expired for feature: {featureKey} and user: {id}, re-evaluating",
   "MEG_DECISION_EXPIRED": "Stored MEG decision expired for group: {groupId} and user: {id}, re-evaluating",
   "MEG_FEATURE_DECISION_EXPIRED": "Stored MEG decision expired for feature: {featureKey} and user: {id}, re-evaluating",
-
   "PANIC_HEARTBEAT_FAILED": "Panic heartbeat returned HTTP {statusCode} or no response; cannot process DaCDN control signals this cycle",
   "FORCE_REFRESH_HANDLER_NOT_REGISTERED": "Force settings refresh was triggered but no handler is registered; refresh skipped. This may indicate an SDK wiring issue",
   "COLLECT_RESPONSE_PARSE_ERROR": "Failed to parse DaCDN collect response for control signals; panic state unchanged. Error: {err}",
+  "USER_CONSENT_WITHDRAW_SKIPPED": "Consent withdrawn. Set id (or enable shouldUseDeviceIdAsUserId) to delete stored decisions now; otherwise the first gated API call after identification will wipe storage.",
   "ANDROID_TV_UNSUPPORTED": "Android TV is unsupported. Post-segmentation will classify this device as a tablet/others."
 }

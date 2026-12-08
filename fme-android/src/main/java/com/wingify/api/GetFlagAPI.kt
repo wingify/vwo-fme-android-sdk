@@ -576,7 +576,6 @@ object GetFlagAPI {
              */
             if (feature == null) {
                 LoggerService.errorLog(
-
                     key = "FEATURE_NOT_FOUND",
                     data = mapOf("featureKey" to featureKey),
                     debugData = debugEventProps,
@@ -653,6 +652,7 @@ object GetFlagAPI {
                     val holdoutStorageMap = mutableMapOf<String, Any>()
                     feature.key?.let { holdoutStorageMap["featureKey"] = it }
                     context.id?.let { holdoutStorageMap[Constants.USER_ID] = it }
+                    holdoutStorageMap["context"] = context
                     holdoutStorageMap[Constants.KEY_STORAGE_CUSTOM_VARIABLES] =
                         context.customVariables
                     holdoutStorageMap[Constants.KEY_STORAGE_VARIATION_TARGETING_VARIABLES] =

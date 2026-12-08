@@ -5,6 +5,26 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 1.95.0 - 2026-12-08
+
+### Added
+
+- Added `hasConsented` on `WingifyUserContext` / `VWOUserContext` (default `true` for backward compatibility). When `false`, the SDK is no-op for that user only: no flag decision, feature flag disabled, variables return defaults, and no user events are sent to the backend. Internal events (init, usageStats, debug) are unaffected.
+
+  Call `setHasConsented(context, false)` to withdraw and delete stored decisions for that user (every feature, across initialized SDK instances) when `id` or `shouldUseDeviceIdAsUserId` is set; otherwise consent is withdrawn immediately and storage is wiped on the first later gated API call once the user is identifiable (a warning is logged). Setting consent back to `true` does not restore deleted data. Assigning `hasConsented` only updates the flag; the next gated API call also wipes storage once the user can be identified. Built-in storage matches the exact stored `userId` (so `1` does not delete `user_1`). Custom `Connector` implementations must override `remove`; when `featureKey` is `null`, delete all features for that user. The default `remove` is a no-op.
+
+```kotlin
+val userContext = WingifyUserContext()
+userContext.id = "user_123"
+client.setHasConsented(userContext, false)
+```
+
+```java
+WingifyUserContext userContext = new WingifyUserContext();
+userContext.setId("user_123");
+client.setHasConsented(userContext, false);
+```
+
 ## [1.90.0] - 2026-12-04
 
 ### Added

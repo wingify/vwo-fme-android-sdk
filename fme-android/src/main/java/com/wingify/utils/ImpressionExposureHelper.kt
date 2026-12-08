@@ -20,6 +20,7 @@ import com.vwo.packages.logger.enums.LogLevelEnum
 import com.wingify.ServiceContainer
 import com.wingify.WingifyClient
 import com.wingify.constants.Constants
+import com.wingify.enums.ApiEnum
 import com.wingify.models.Feature
 import com.wingify.models.Settings
 import com.wingify.models.Storage
@@ -170,6 +171,9 @@ object ImpressionExposureHelper {
         val deps = getFlag.getExposeDeps()
         if (deps == null) {
             logExpose(getFlag, "IMPRESSION_EXPOSE_NOTHING")
+            return false
+        }
+        if (ConsentGuard.denyUserWork(deps.context, ApiEnum.GET_FLAG.value, deps.serviceContainer)) {
             return false
         }
 

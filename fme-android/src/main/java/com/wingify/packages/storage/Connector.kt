@@ -32,4 +32,20 @@ abstract class Connector {
      */
     @Throws(Exception::class)
     abstract fun get(featureKey: String?, userId: String?): Any?
+
+    /**
+     * Removes stored data for a user.
+     *
+     * When [featureKey] is set, delete that feature only. When [featureKey] is null,
+     * delete all stored decisions for [userId]. Implementations that persist `userId`
+     * in the payload should match that field, not a storage-key suffix.
+     *
+     * Default is a no-op so existing custom connectors keep compiling. Override to
+     * delete; otherwise [com.wingify.WingifyClient.setHasConsented] with `hasConsented = false`
+     * does not clear storage.
+     *
+     * @param featureKey Feature to delete, or null for all features for [userId].
+     * @param userId The user ID for the data.
+     */
+    open fun remove(featureKey: String?, userId: String?) {}
 }

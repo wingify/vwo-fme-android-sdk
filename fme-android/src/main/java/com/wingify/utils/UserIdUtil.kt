@@ -45,6 +45,7 @@ object UserIdUtil {
         serviceContainer: ServiceContainer,
         deviceIdUtil: DeviceIdUtil = this.deviceIdUtil
     ): String? {
+        if (userContext?.hasConsented == false) return null
 
         if (options?.isAliasingEnabled == true) {
 

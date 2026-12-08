@@ -136,6 +136,7 @@ class MegUtil {
                 val holdoutStorageMap = mutableMapOf<String, Any>()
                 holdoutStorageMap["featureKey"] = featureKey
                 context.id?.let { holdoutStorageMap["userId"] = it }
+                holdoutStorageMap["context"] = context
 
                 holdoutStorageMap["holdoutId"] = holdoutGroups.map { it.id }
 

@@ -27,6 +27,9 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.junit.Assert.*
 
+/**
+ * Unit tests for [DefaultStorage] SharedPreferences operations.
+ */
 @RunWith(RobolectricTestRunner::class)
 @Config(manifest = Config.NONE)
 class DefaultStorageTest {
@@ -66,5 +69,102 @@ class DefaultStorageTest {
         defaultStorage.clearFeatureKey(featureKey)
         val result = defaultStorage.getFeatureKey(featureKey)
         assertEquals("", result)
+    }
+
+    /**
+     * [DefaultStorage.clearKeysForUser] matches the JSON `userId` field, not a
+     * key suffix, so `1` does not delete `user_1`.
+     */
+    @Test
+    fun clearKeysForUserDeletesOnlyExactUserId() {
+        val prefix = "123_sdk_"
+        defaultStorage.saveFeatureKey("${prefix}checkout_1", """{"userId":"1"}""")
+        defaultStorage.saveFeatureKey("${prefix}checkout_user_1", """{"userId":"user_1"}""")
+
+        defaultStorage.clearKeysForUser(prefix, "1")
+
+        assertEquals("", defaultStorage.getFeatureKey("${prefix}checkout_1"))
+        assertEquals("""{"userId":"user_1"}""", defaultStorage.getFeatureKey("${prefix}checkout_user_1"))
+    }
+
+    /**
+     * Leaves entries for other users untouched when no stored key matches [userId].
+     */
+    @Test
+    fun clearKeysForUserWithNoMatchingKeysLeavesOthers() {
+        val prefix = "123_sdk_"
+        defaultStorage.saveFeatureKey("${prefix}checkout_other", """{"userId":"other"}""")
+
+        defaultStorage.clearKeysForUser(prefix, "1")
+
+        assertEquals("""{"userId":"other"}""", defaultStorage.getFeatureKey("${prefix}checkout_other"))
+    }
+
+    /**
+     * Pre-1.81 sticky rows have no JSON `userId`; wipe matches the key suffix.
+     */
+    @Test
+    fun clearKeysForUserDeletesLegacyPayloadWithoutUserId() {
+        val prefix = "123_sdk_"
+        defaultStorage.saveFeatureKey(
+            "${prefix}checkout_user-1",
+            """{"rolloutKey":"r1"}""",
+        )
+
+        defaultStorage.clearKeysForUser(prefix, "user-1")
+
+        assertEquals("", defaultStorage.getFeatureKey("${prefix}checkout_user-1"))
+    }
+
+    /**
+     * Legacy wipe scans all keys under the account/SDK prefix (no feature list required).
+     */
+    @Test
+    fun clearKeysForUserDeletesAllLegacyFeaturesForSameUser() {
+        val prefix = "123_sdk_"
+        defaultStorage.saveFeatureKey("${prefix}feature1_user-1", """{"rolloutKey":"a"}""")
+        defaultStorage.saveFeatureKey("${prefix}feature2_user-1", """{"rolloutKey":"b"}""")
+        defaultStorage.saveFeatureKey("${prefix}feature1_user-2", """{"rolloutKey":"c"}""")
+
+        defaultStorage.clearKeysForUser(prefix, "user-1")
+
+        assertEquals("", defaultStorage.getFeatureKey("${prefix}feature1_user-1"))
+        assertEquals("", defaultStorage.getFeatureKey("${prefix}feature2_user-1"))
+        assertEquals("""{"rolloutKey":"c"}""", defaultStorage.getFeatureKey("${prefix}feature1_user-2"))
+    }
+
+    /**
+     * When JSON carries a `userId`, suffix matching is not used (avoids wrong deletes).
+     */
+    @Test
+    fun clearKeysForUserDoesNotUseSuffixWhenPayloadUserIdDiffers() {
+        val prefix = "123_sdk_"
+        defaultStorage.saveFeatureKey(
+            "${prefix}checkout_user-1",
+            """{"userId":"other","rolloutKey":"r1"}""",
+        )
+
+        defaultStorage.clearKeysForUser(prefix, "user-1")
+
+        assertEquals(
+            """{"userId":"other","rolloutKey":"r1"}""",
+            defaultStorage.getFeatureKey("${prefix}checkout_user-1"),
+        )
+    }
+
+    /**
+     * Legacy suffix wipe for id `1` can match keys ending in `_1` (e.g. `user_1`); rows
+     * written on 1.81+ stay safe via JSON `userId`.
+     */
+    @Test
+    fun clearKeysForUserLegacySuffixWipeOfOneAlsoRemovesUser_1Key() {
+        val prefix = "123_sdk_"
+        defaultStorage.saveFeatureKey("${prefix}checkout_1", """{"rolloutKey":"a"}""")
+        defaultStorage.saveFeatureKey("${prefix}checkout_user_1", """{"rolloutKey":"b"}""")
+
+        defaultStorage.clearKeysForUser(prefix, "1")
+
+        assertEquals("", defaultStorage.getFeatureKey("${prefix}checkout_1"))
+        assertEquals("", defaultStorage.getFeatureKey("${prefix}checkout_user_1"))
     }
 }

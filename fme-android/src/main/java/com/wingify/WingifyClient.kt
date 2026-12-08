@@ -39,6 +39,7 @@ import com.wingify.providers.ServiceContainerProvider
 import com.wingify.services.LoggerService
 import com.wingify.services.SettingsControlApplyMode
 import com.wingify.utils.AliasIdentityManager
+import com.wingify.utils.ConsentGuard
 import com.wingify.utils.DataTypeUtil.getType
 import com.wingify.utils.DataTypeUtil.isBoolean
 import com.wingify.utils.DataTypeUtil.isNumber
@@ -234,7 +235,35 @@ open class WingifyClient(
     }
 
     /**
+     * Grants or withdraws consent for [context].
+     *
+     * Withdrawing (`false`) deletes stored decisions for this user across initialized SDK
+     * instances. Granting (`true`) does not restore deleted data, but allows a later
+     * withdraw to wipe newly stored decisions.
+     *
+     * Withdrawing always sets [WingifyUserContext.hasConsented] to `false`. Without
+     * [WingifyUserContext.id] or [WingifyUserContext.shouldUseDeviceIdAsUserId], logs a
+     * warning and defers deleting stored decisions until the user is identifiable.
+     *
+     * Assigning [WingifyUserContext.hasConsented] only updates the flag. Call this method
+     * (or the first later gated API after the flag is false) to wipe storage. Later denied
+     * calls skip the wipe.
+     *
+     * Java: `client.setHasConsented(context, false)`.
+     *
+     * @param context User whose consent is updated.
+     * @param hasConsented `true` to grant, `false` to withdraw and delete stored decisions.
+     * @see WingifyUserContext.hasConsented
+     */
+    fun setHasConsented(context: WingifyUserContext, hasConsented: Boolean) {
+        ConsentGuard.setHasConsented(context, hasConsented, createServiceContainer())
+    }
+
+    /**
      * This method is used to get the flag value for the given feature key.
+     *
+     * Returns a disabled flag with default variables when
+     * [WingifyUserContext.hasConsented] is false.
      * Returns a disabled flag while panic is latched and fires a collector heartbeat.
      *
      * @param featureKey Feature key for which the flag value is to be fetched
@@ -257,6 +286,10 @@ open class WingifyClient(
         val getFlag = GetFlag(context)
         // Create ServiceContainer for this API call
         val serviceContainer = createServiceContainer()
+        if (ConsentGuard.denyUserWork(context, apiName, serviceContainer)) {
+            getFlag.setIsEnabled(false)
+            return getFlag
+        }
         if (serviceContainer == null) {
             getFlag.setIsEnabled(false)
             return getFlag
@@ -365,6 +398,9 @@ open class WingifyClient(
 
     /**
      * Evaluates multiple feature flags in parallel and returns a [FlagCollection].
+     *
+     * Returns disabled flags with default variables when
+     * [WingifyUserContext.hasConsented] is false.
      * Returns disabled flags while panic is latched and fires a collector heartbeat.
      *
      * @param flagNames Feature keys to evaluate, or null/empty to evaluate all flags from settings.
@@ -385,8 +421,11 @@ open class WingifyClient(
     ): FlagCollection {
         val apiName = ApiEnum.GET_FLAGS.value
         val serviceContainer = createServiceContainer()
+        if (ConsentGuard.denyUserWork(context, apiName, serviceContainer)) {
+            return disabledFlags(flagNames, context)
+        }
         if (serviceContainer == null) {
-            return FlagCollection.createDisabled(flagNames, context)
+            return disabledFlags(flagNames, context)
         }
         try {
             serviceContainer.getLoggerService()?.log(
@@ -396,7 +435,7 @@ open class WingifyClient(
             )
 
             if (logAndBlockIfPanicActive(apiName, serviceContainer, context)) {
-                return FlagCollection.createDisabled(flagNames, context)
+                return disabledFlags(flagNames, context)
             }
 
             val userId = UserIdUtil.getUserId(context, options, serviceContainer)
@@ -451,8 +490,31 @@ open class WingifyClient(
                 shouldSendToVWO = true,
                 serviceContainer = serviceContainer
             )
-            return FlagCollection.createDisabled(flagNames, context)
+            return disabledFlags(flagNames, context)
         }
+    }
+
+    /**
+     * Returns disabled flags without evaluating campaigns.
+     *
+     * Named keys stay as requested. When [flagNames] is null or empty, every feature key
+     * in the current settings is included so [FlagCollection.keys] still matches a full
+     * [getFlags] call.
+     *
+     * @param flagNames Feature keys to include, or null/empty for every key in settings.
+     * @param context User context used to build the disabled flags.
+     * @return [FlagCollection] of disabled flags keyed by feature key.
+     */
+    private fun disabledFlags(
+        flagNames: Array<String>?,
+        context: WingifyUserContext,
+    ): FlagCollection {
+        val names = if (flagNames.isNullOrEmpty()) {
+            processedSettings?.features?.mapNotNull { it.key }?.toTypedArray()
+        } else {
+            flagNames
+        }
+        return FlagCollection.createDisabled(names, context)
     }
 
     /**
@@ -472,6 +534,7 @@ open class WingifyClient(
      *
      * Blocked while panic mode is latched: the sticky decision keeps its pending state, so
      * retry after panic clears. Sending during panic would be discarded with the event queue.
+     * No-op when [WingifyUserContext.hasConsented] is false.
      *
      * @param featureKey Feature key whose deferred impression should be sent.
      * @param context User context for the evaluation.
@@ -479,6 +542,9 @@ open class WingifyClient(
      */
     open fun exposeResult(featureKey: String, context: WingifyUserContext): Boolean {
         val serviceContainer = createServiceContainer()
+        if (ConsentGuard.denyUserWork(context, ApiEnum.GET_FLAG.value, serviceContainer)) {
+            return false
+        }
         if (logAndBlockIfPanicActive(ApiEnum.GET_FLAG.value, serviceContainer, context)) {
             return false
         }
@@ -501,19 +567,26 @@ open class WingifyClient(
     ): Map<String, Boolean> {
         val apiName = ApiEnum.TRACK_EVENT.value
         val resultMap: MutableMap<String, Boolean> = HashMap()
+        val serviceContainer = createServiceContainer()
+
+        if (serviceContainer == null) {
+            resultMap[eventName] = false
+            return resultMap
+        }
+
+        serviceContainer.getLoggerService()?.log(
+            LogLevelEnum.DEBUG, "API_CALLED", object : HashMap<String?, String?>() {
+                init {
+                    put("apiName", apiName)
+                }
+            })
+
+        if (ConsentGuard.denyUserWork(context, apiName, serviceContainer)) {
+            resultMap[eventName] = false
+            return resultMap
+        }
+
         try {
-            // Create ServiceContainer for this API call
-            val serviceContainer = createServiceContainer()
-            if (serviceContainer == null) {
-                resultMap[eventName] = false
-                return resultMap
-            }
-            serviceContainer.getLoggerService()?.log(
-                LogLevelEnum.DEBUG, "API_CALLED", object : HashMap<String?, String?>() {
-                    init {
-                        put("apiName", apiName)
-                    }
-                })
             val debugData = mutableMapOf("an" to apiName)
             context?.getUuid(serviceContainer)?.let { debugData["uuid"] = it }
 
@@ -630,14 +703,19 @@ open class WingifyClient(
      */
     open fun setAttribute(immutableAttributes: Map<String, Any>, context: WingifyUserContext) {
         val apiName = ApiEnum.SET_ATTRIBUTE.value
+        val serviceContainer = createServiceContainer()
+
+        if (serviceContainer == null) {
+            return
+        }
+
+        serviceContainer.getLoggerService()
+            ?.log(LogLevelEnum.DEBUG, "API_CALLED", mapOf("apiName" to apiName))
+
+        if (ConsentGuard.denyUserWork(context, apiName, serviceContainer)) {
+            return
+        }
         try {
-            // Create ServiceContainer for this API call
-            val serviceContainer = createServiceContainer()
-            if (serviceContainer == null) {
-                return
-            }
-            serviceContainer.getLoggerService()
-                ?.log(LogLevelEnum.DEBUG, "API_CALLED", mapOf("apiName" to apiName))
 
             if (logAndBlockIfPanicActive(apiName, serviceContainer, context)) {
                 return
@@ -722,9 +800,21 @@ open class WingifyClient(
         }
     }
 
+    /**
+     * Maps [aliasId] to the user in [context].
+     *
+     * No-op when [WingifyUserContext.hasConsented] is false, aliasing is disabled, or the
+     * gateway is not configured.
+     *
+     * @param context User context containing the user ID.
+     * @param aliasId Alias identifier to associate with the user.
+     */
     open fun setAlias(context: WingifyUserContext, aliasId: String) {
 
         val serviceContainer = createServiceContainer()
+        if (ConsentGuard.denyUserWork(context, ApiEnum.SET_ALIAS.value, serviceContainer)) {
+            return
+        }
 
         if (logAndBlockIfPanicActive(ApiEnum.SET_ALIAS.value, serviceContainer, context)) {
             return

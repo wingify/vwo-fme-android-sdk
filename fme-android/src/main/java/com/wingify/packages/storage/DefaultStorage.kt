@@ -18,6 +18,7 @@
 package com.wingify.packages.storage
 
 import android.content.Context
+import org.json.JSONObject
 
 /**
  * A default implementation of the `LocalStorageController` interface.
@@ -59,6 +60,45 @@ internal class DefaultStorage(context: Context) : LocalStorageController(context
      */
     fun clearFeatureKey(featureKey: String) {
         clearData(getKey(featureKey))
+    }
+
+    /**
+     * Deletes stored decisions for [userId] under [accountSdkPrefix].
+     *
+     * Prefer the JSON `userId` field so ids like `1` and `user_1` do not collide.
+     * Pre-1.81 payloads may omit `userId`; those rows match the storage key suffix
+     * `_{userId}` under the same account/SDK prefix.
+     *
+     * @param accountSdkPrefix Account and SDK prefix used to build storage keys.
+     * @param userId Exact user id to match in the stored JSON payload or legacy key suffix.
+     */
+    fun clearKeysForUser(accountSdkPrefix: String, userId: String) {
+        val prefix = DEFAULT_STORAGE_STORE_KEY + accountSdkPrefix
+        val legacySuffix = "_$userId"
+        removeKeys { key ->
+            if (!key.startsWith(prefix)) return@removeKeys false
+            when (val payloadUserId = getUserIdFromPayload(getString(key))) {
+                null -> key.endsWith(legacySuffix)
+                else -> payloadUserId == userId
+            }
+        }
+    }
+
+    /**
+     * Reads the `userId` field from a stored JSON payload.
+     *
+     * @param raw JSON string written by [MobileDefaultStorage.set].
+     * @return The stored user id, or null when missing or unparseable.
+     */
+    private fun getUserIdFromPayload(raw: String): String? {
+        if (raw.isEmpty()) return null
+        return try {
+            val value = JSONObject(raw).opt("userId") ?: return null
+            if (value == JSONObject.NULL) return null
+            value.toString().takeIf { it.isNotEmpty() }
+        } catch (_: Exception) {
+            null
+        }
     }
 
     /**

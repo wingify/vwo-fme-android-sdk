@@ -157,6 +157,21 @@ class AliasIdentityManager(val serviceContainer: ServiceContainer) {
     }
 
     /**
+     * Drops every local alias row for [userId].
+     *
+     * Removes entries where [userId] is the alias id or the canonical user id.
+     * No-op when nothing is stored or the user has no mapping.
+     *
+     * @param userId User id or alias id to delete from the identity store.
+     */
+    internal fun removeMappingsFor(userId: String) {
+        if (userId.isEmpty()) return
+        val mapped = getLocallyStoredValuesAsMutableMap()
+        val changed = mapped.entries.removeAll { it.key == userId || it.value == userId }
+        if (changed) saveMutableMapToLocalStorage(mapped)
+    }
+
+    /**
      * Retrieves locally stored alias mappings as a mutable map.
      *
      * Reads the JSON array from local storage and converts it back to a map

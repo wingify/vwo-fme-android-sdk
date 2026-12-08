@@ -15,27 +15,26 @@
  */
 package com.wingify
 
+import com.vwo.packages.logger.enums.LogLevelEnum
+import com.vwo.sdk.fme.BuildConfig
 import com.wingify.constants.Constants.DEVICE_TYPE_MOBILE
 import com.wingify.constants.Constants.PLATFORM
 import com.wingify.constants.Constants.SDK_NAME
 import com.wingify.interfaces.IWingifyInitCallback
 import com.wingify.interfaces.IWingifyListener
-import com.wingify.models.user.GetFlag
 import com.wingify.models.user.FlagCollection
+import com.wingify.models.user.GetFlag
 import com.wingify.models.user.WingifyInitOptions
 import com.wingify.models.user.WingifyUserContext
-import com.vwo.packages.logger.enums.LogLevelEnum
 import com.wingify.packages.logger.transports.ConsoleTransport
 import com.wingify.providers.StorageProvider
-import com.vwo.sdk.fme.BuildConfig
-import com.wingify.SDKState
-import com.wingify.ServiceContainer
+import com.wingify.utils.ConsentGuard
 import com.wingify.utils.DeviceInfo
 import com.wingify.utils.SDKMetaUtil
+import com.wingify.utils.UsageStats
 import com.wingify.utils.deviceTypeLookupError
 import com.wingify.utils.formatUserAgent
 import com.wingify.utils.unsupportedDeviceWarning
-import com.wingify.utils.UsageStats
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -306,21 +305,29 @@ open class Wingify protected constructor(
 
         /**
          * Clears the cached instance for an account so the next [init] runs fresh setup.
+         *
+         * Also forgets in-memory consent wipe-once state so a later deny after re-init
+         * deletes newly stored decisions.
          */
         @JvmStatic
         fun clearInstance(accountId: Int?, sdkKey: String?) {
             val accountKey = "${accountId ?: 0}_${sdkKey ?: ""}"
             clientInstances.remove(accountKey)
             setAccountState(accountKey, SDKState.NOT_INITIALIZED)
+            ConsentGuard.clearWipedUserIds()
         }
 
         /**
          * Clears all cached instances and resets initialization state.
+         *
+         * Also forgets in-memory consent wipe-once state so a later deny after re-init
+         * deletes newly stored decisions.
          */
         @JvmStatic
         fun clearAllInstances() {
             clientInstances.clear()
             accountStates.clear()
+            ConsentGuard.clearWipedUserIds()
         }
     }
 }
