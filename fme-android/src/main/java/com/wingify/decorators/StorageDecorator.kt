@@ -22,6 +22,7 @@ import com.wingify.models.Variation
 import com.wingify.models.user.WingifyUserContext
 import com.wingify.services.LoggerService
 import com.wingify.services.StorageService
+import com.wingify.utils.ConsentGuard
 
 /**
  * Decorator for interacting with the storage service.
@@ -116,6 +117,10 @@ class StorageDecorator(private val serviceContainer: ServiceContainer? = null) :
                 shouldSendToVWO = true,
                 serviceContainer = serviceContainer
             )
+            return null
+        }
+
+        if (ConsentGuard.isDenied(context)) {
             return null
         }
 

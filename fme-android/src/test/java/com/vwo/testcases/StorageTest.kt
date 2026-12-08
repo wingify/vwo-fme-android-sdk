@@ -29,12 +29,25 @@ class StorageTest : Connector() {
     private val storage: MutableMap<String, Map<String, Any?>> = HashMap()
 
     /**
+     * Times [remove] was invoked, including no-op calls. Used to assert consent
+     * wipes storage only once per user. Failed throws are not counted.
+     */
+    var removeCount = 0
+        private set
+
+    /**
+     * Remaining [remove] calls that throw before a real delete. Used by consent
+     * wipe-retry tests.
+     */
+    var failRemovesLeft = 0
+
+    /**
      * Stores the data in the storage.
      *
      * @param data A map containing the data to be stored.
      * The map should contain the following keys:
      * - "featureKey": The feature key for the data.
-     * - "user": The user ID for the data.
+     * - "userId": The user ID for the data. Persisted so [remove] can match exact ids.
      * - "rolloutKey": The rollout key for the data.
      * - "rolloutVariationId": The rollout variation ID for the data.
      * - "experimentKey": The experiment key for the data.
@@ -45,6 +58,7 @@ class StorageTest : Connector() {
 
         // Create a map to store the data
         val value: MutableMap<String, Any?> = HashMap()
+        value["userId"] = data["userId"]
         value["rolloutKey"] = data["rolloutKey"]
         value["rolloutVariationId"] = data["rolloutVariationId"]
         value["experimentKey"] = data["experimentKey"]
@@ -59,6 +73,30 @@ class StorageTest : Connector() {
         // Store the value in the storage
         storage[key] = value
         println("Storage saved data = $key data provided=$data values=$value")
+    }
+
+    /**
+     * Removes stored data for [userId].
+     *
+     * When [featureKey] is set, deletes that feature only. When [featureKey] is null,
+     * deletes every stored decision whose payload `userId` matches exactly.
+     *
+     * @param featureKey Feature to delete, or null for all features for [userId].
+     * @param userId The user ID for the data.
+     */
+    override fun remove(featureKey: String?, userId: String?) {
+        if (failRemovesLeft > 0) {
+            failRemovesLeft--
+            throw RuntimeException("remove failed")
+        }
+        removeCount++
+        if (userId == null) return
+        if (featureKey != null) {
+            storage.remove(featureKey + "_" + userId)
+            return
+        }
+        storage.filter { it.value["userId"]?.toString() == userId }.keys.toList()
+            .forEach { storage.remove(it) }
     }
 
     /**

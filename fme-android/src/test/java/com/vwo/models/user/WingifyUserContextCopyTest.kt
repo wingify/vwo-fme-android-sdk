@@ -32,6 +32,7 @@ class WingifyUserContextCopyTest {
             variationTargetingVariables["region"] = "US"
             postSegmentationVariables = listOf("age")
             bucketingSeed = "seed-1"
+            hasConsented = false
             vwo = GatewayService().apply {
                 location = mapOf("country" to "IN")
                 userAgent = mapOf("browser" to "Chrome")
@@ -46,6 +47,8 @@ class WingifyUserContextCopyTest {
         assertEquals("US", original.variationTargetingVariables["region"])
         assertEquals("user-1", copy.id)
         assertEquals("seed-1", copy.bucketingSeed)
+        assertEquals(false, copy.hasConsented)
+        assertEquals(false, original.hasConsented)
         assertNotSame(original.customVariables, copy.customVariables)
         assertNotSame(original.variationTargetingVariables, copy.variationTargetingVariables)
         assertEquals("IN", copy.vwo?.location?.get("country"))

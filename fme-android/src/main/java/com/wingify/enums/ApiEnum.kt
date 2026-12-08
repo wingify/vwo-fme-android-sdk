@@ -32,5 +32,9 @@ enum class ApiEnum(val value: String) {
     GET_USER_DATA("getUserDetails"),
     ATTRIBUTE_CHECK("checkAttribute"),
     GET_ALIAS("getAliasUserId"),
-    SET_ALIAS("setAlias")
+    SET_ALIAS("setAlias"),
+    /**
+     * API name used when logging storage cleanup after consent withdrawal.
+     */
+    SET_HAS_CONSENTED("setHasConsented")
 }

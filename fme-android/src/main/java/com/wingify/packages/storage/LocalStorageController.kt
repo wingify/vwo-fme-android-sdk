@@ -118,4 +118,23 @@ internal open class LocalStorageController(context: Context) {
         editor.remove(key)
         editor.apply()
     }
+
+    /**
+     * Removes every SharedPreferences key that matches [predicate].
+     *
+     * Commits once after scanning all keys. No-op when nothing matches.
+     *
+     * @param predicate Returns true for keys that should be deleted.
+     */
+    fun removeKeys(predicate: (String) -> Boolean) {
+        val editor = sharedPreferences.edit()
+        var removed = false
+        for (key in sharedPreferences.all.keys) {
+            if (predicate(key)) {
+                editor.remove(key)
+                removed = true
+            }
+        }
+        if (removed) editor.apply()
+    }
 }

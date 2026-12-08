@@ -19,11 +19,15 @@ import com.vwo.models.user.VWOUserContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.junit.MockitoJUnitRunner
 
+/**
+ * Unit tests for default [VWOUserContext] property values and setters.
+ */
 @RunWith(MockitoJUnitRunner::class)
 class VWOUserContextTest {
 
@@ -38,6 +42,7 @@ class VWOUserContextTest {
     fun `test default values`() {
         assertNull(userContext.id)
         assertNotNull(userContext.customVariables)
+        assertTrue(userContext.hasConsented)
     }
 
     @Test

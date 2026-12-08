@@ -326,6 +326,7 @@ The following table explains all the parameters in the `context` object:
 | `id`              | Unique identifier for the user.                                            | Yes          | String   | `'unique_user_id'`               |
 | `customVariables` | Custom attributes for targeting.                                           | No           | Object   | `mutableMapOf("age" to 25))`     |
 | `shouldUseDeviceIdAsUserId`  | Use device ID as user ID when user ID is not provided.                  | No           | Boolean  | `true`                           |
+| `hasConsented`    | Whether the user has consented to data being sent to VWO. Defaults to `true`. When `false`, the SDK is no-op for that user. Assigning this field only updates the flag. Call `setHasConsented(context, false)` to withdraw and delete stored decisions when the user is identifiable; without `id` or `shouldUseDeviceIdAsUserId`, consent is withdrawn immediately and storage wipes on the first later gated call after identification (warning logged). Setting `true` does not restore deleted data. | No | Boolean | `true` |
 
 #### Example
 
@@ -341,6 +342,19 @@ context.customVariables = mutableMapOf(
     "age" to 25,
     "location" to "US"
 )
+context.hasConsented = true
+
+// Or withdraw later (e.g. after a CMP choice):
+vwo.setHasConsented(context, false)
+```
+
+```java
+VWOUserContext context = new VWOUserContext();
+context.setId(USER_ID);
+context.setHasConsented(true);
+
+// Or withdraw later (e.g. after a CMP choice):
+vwo.setHasConsented(context, false);
 ```
 
 </details>
@@ -355,9 +369,50 @@ context.customVariables = mutableMapOf(
     "age" to 25,
     "location" to "US"
 )
+context.hasConsented = true
+
+// Or withdraw later (e.g. after a CMP choice):
+client.setHasConsented(context, false)
+```
+
+```java
+WingifyUserContext context = new WingifyUserContext();
+context.setId(USER_ID);
+context.setHasConsented(true);
+
+// Or withdraw later (e.g. after a CMP choice):
+client.setHasConsented(context, false);
 ```
 
 </details>
+
+### User Consent
+
+Every user can consent to their data being sent to Wingify servers. Set `hasConsented` on `WingifyUserContext` / `VWOUserContext` (default `true` for backward compatibility), or call `setHasConsented` on the client.
+
+When `hasConsented` is `false`, the SDK is no-op **for that user only**:
+
+- No flag decision (stored local decisions are not used)
+- Feature flag is disabled
+- Variables return the caller-provided default
+- No user events are sent (`trackEvent`, `setAttribute`, `setAlias`, impressions, alias lookup)
+- Init, usageStats, and debug events are unaffected
+
+Call `setHasConsented(context, false)` to **immediately delete all stored decisions** for that user (every feature, across initialized SDK instances). Assigning `hasConsented = false` only updates the flag; the next gated API call also wipes storage once the user can be identified. Setting consent back to `true` does not restore deleted data.
+
+`setHasConsented(context, false)` always withdraws consent. With `id` or `shouldUseDeviceIdAsUserId`, stored decisions are deleted immediately; without either, a warning is logged and storage is wiped on the first gated API call once the user is identifiable. Built-in storage matches the exact `userId` in the stored payload, so `1` does not delete `user_1`. Custom `Connector` implementations must override `remove(featureKey, userId)`: `featureKey` `null` means delete all features for that user. The default `remove` is a no-op.
+
+```kotlin
+val userContext = WingifyUserContext()
+userContext.id = "user_123"
+client.setHasConsented(userContext, false)
+```
+
+```java
+WingifyUserContext userContext = new WingifyUserContext();
+userContext.setId("user_123");
+client.setHasConsented(userContext, false);
+```
 
 #### Device ID Configuration
 
@@ -1112,6 +1167,8 @@ Key benefits of implementing storage:
 
 The storage mechanism ensures that once a decision is made for a user, it remains consistent even if campaign settings are modified in the VWO Application. This is particularly useful for maintaining a stable user experience during A/B tests and feature rollouts.
 
+When consent is withdrawn via `setHasConsented(context, false)` (or a gated API after `hasConsented` is `false`), the SDK calls `remove(null, userId)` so every stored decision for that user is deleted once the user is identifiable. If `id` (or `shouldUseDeviceIdAsUserId`) is not set yet, deletion runs on the first later gated call after identification. Persist `userId` in `set` so `remove` can match the exact id (`1` vs `user_1`). Built-in storage does this; custom connectors must override `remove` (the default is a no-op).
+
 If SDK version less than 1.50.0, use the VWO snippet. If SDK version 1.50.0 or later, we recommend switching to the Wingify snippet.
 
 <details>
@@ -1128,7 +1185,7 @@ class StorageConnector: Connector() {
      * @param data A map containing the data to be stored.
      */
     override fun set(data: Map<String, Any>) {
-        // Set data corresponding to a featureKey & user id
+        // Persist featureKey, userId, and decision payload
     }
 
     /**
@@ -1139,7 +1196,15 @@ class StorageConnector: Connector() {
      * @return The data if found, or null otherwise.
      */
     override fun get(featureKey: String?, userId: String?): Any? {
-        // return await data (based on featureKey and userId)
+        // return data (based on featureKey and userId)
+    }
+
+    /**
+     * Removes stored data for [userId]. When [featureKey] is null, delete all
+     * stored decisions for that user.
+     */
+    override fun remove(featureKey: String?, userId: String?) {
+        // Delete one feature, or all features for userId when featureKey is null
     }
 }
 
@@ -1188,6 +1253,14 @@ class StorageConnector: Connector() {
      */
     override fun get(featureKey: String?, userId: String?): Any? {
         // return await data (based on featureKey and userId)
+    }
+
+    /**
+     * Removes stored data for [userId]. When [featureKey] is null, delete all
+     * stored decisions for that user.
+     */
+    override fun remove(featureKey: String?, userId: String?) {
+        // Delete one feature, or all features for userId when featureKey is null
     }
 }
 

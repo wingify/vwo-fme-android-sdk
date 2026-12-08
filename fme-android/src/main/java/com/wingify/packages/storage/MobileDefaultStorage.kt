@@ -56,7 +56,7 @@ class MobileDefaultStorage(private val initOptions: WingifyInitOptions) : Connec
      * @param data A map containing the data to be stored. The map should
      * contain the following keys:
      * - "featureKey": The feature key for the data.
-     * - "user": The user ID for the data.
+     * - "userId": The user ID for the data. Persisted so [remove] can match exact ids.
      * - "rolloutKey": The rollout key for the data (optional).
      * - "rolloutVariationId": The rollout variation ID for the data (optional).
      * - "experimentKey": The experiment key for the data (optional).
@@ -76,6 +76,7 @@ class MobileDefaultStorage(private val initOptions: WingifyInitOptions) : Connec
 
         // Create a map to store the data
         val value: MutableMap<String, Any?> = HashMap()
+        data["userId"]?.let { value["userId"] = it }
         data["rolloutKey"]?.let { value["rolloutKey"] = it }
         data["rolloutVariationId"]?.let { value["rolloutVariationId"] = it }
         data["experimentKey"]?.let { value["experimentKey"] = it }
@@ -136,6 +137,28 @@ class MobileDefaultStorage(private val initOptions: WingifyInitOptions) : Connec
             return null
         }
         return JSONObject(stringValue).toMap()
+    }
+
+    /**
+     * Removes stored data for [userId].
+     *
+     * When [featureKey] is set, deletes that feature only. When [featureKey] is null,
+     * deletes every stored decision for [userId] by matching the persisted `userId`
+     * field, not the storage-key suffix.
+     *
+     * @param featureKey Feature to delete, or null for all features for [userId].
+     * @param userId The user ID for the data.
+     */
+    override fun remove(featureKey: String?, userId: String?) {
+        val accId = initOptions.accountId ?: return
+        val sdkKey = initOptions.sdkKey ?: return
+        if (storage == null || userId == null) return
+        if (featureKey != null) {
+            val key = "$accId$separator$sdkKey$separator$featureKey$separator$userId"
+            storage?.clearFeatureKey(key)
+            return
+        }
+        storage?.clearKeysForUser("$accId$separator$sdkKey$separator", userId)
     }
 
     /**

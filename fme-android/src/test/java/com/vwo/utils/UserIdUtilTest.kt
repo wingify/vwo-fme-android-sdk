@@ -48,6 +48,17 @@ class UserIdUtilTest {
     }
 
     @Test
+    fun `getUserId should return null when consent denied`() {
+        val context = VWOUserContext()
+        context.id = "user123"
+        context.hasConsented = false
+        val options = VWOInitOptions()
+        options.context = mockContext
+
+        assertNull(UserIdUtil.getUserId(context, options, mockServiceContainer))
+    }
+
+    @Test
     fun `getUserId should return user ID when provided`() {
         // Arrange
         val context = VWOUserContext()

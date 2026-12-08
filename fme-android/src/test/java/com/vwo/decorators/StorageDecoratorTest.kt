@@ -181,6 +181,26 @@ class StorageDecoratorTest {
     }
 
     @Test
+    fun `test setDataInStorage skips persist when consent is denied on context`() {
+        val context = VWOUserContext().apply {
+            id = "user123"
+            hasConsented = false
+        }
+        val data = mapOf(
+            "featureKey" to "test_feature",
+            "userId" to "user123",
+            "experimentKey" to "exp123",
+            "experimentVariationId" to 1,
+            "context" to context,
+        )
+
+        val result = storageDecorator.setDataInStorage(data, mockStorageService)
+
+        assertNull(result)
+        verify(mockStorageService, never()).setDataInStorage(anyMap())
+    }
+
+    @Test
     fun `test setDataInStorage with valid rollout data returns variation`() {
         // Arrange
         val data = mapOf(

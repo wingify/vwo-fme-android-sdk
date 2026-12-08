@@ -60,6 +60,24 @@ open class WingifyUserContext {
      */
     var bucketingSeed: String? = null
 
+    /**
+     * Whether the user has consented to data being sent to Wingify servers.
+     *
+     * Defaults to `true` for backward compatibility. When `false`, the SDK is no-op for
+     * this user only: no flag decision, disabled flag, default variables, no user events.
+     *
+     * This property is a flag only. To withdraw consent and delete stored decisions, call
+     * [com.wingify.WingifyClient.setHasConsented]. A plain `false` assignment still wipes
+     * on the first later gated API call once the user can be identified; later denied
+     * calls skip the wipe. Setting `true` does not restore deleted data.
+     *
+     * Java: `userContext.setHasConsented(false)` updates the flag only;
+     * `client.setHasConsented(context, false)` also deletes stored decisions.
+     *
+     * @see com.wingify.WingifyClient.setHasConsented
+     */
+    var hasConsented: Boolean = true
+
     internal fun getUuid(serviceContainer: ServiceContainer): String {
         return getUUID(
             this.id.toString(),
@@ -94,6 +112,7 @@ open class WingifyUserContext {
         }
         copy.shouldUseDeviceIdAsUserId = shouldUseDeviceIdAsUserId
         copy.bucketingSeed = bucketingSeed
+        copy.hasConsented = hasConsented
         return copy
     }
 }

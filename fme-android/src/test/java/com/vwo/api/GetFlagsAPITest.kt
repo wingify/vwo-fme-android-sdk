@@ -353,4 +353,37 @@ class GetFlagsAPITest {
         assertTrue(collection.keys().contains("feature1"))
         assertTrue(collection.keys().contains("feature2"))
     }
+
+    @Test
+    fun `getFlags when consent denied returns disabled flags for null and named keys`() {
+        val settingsJson = DummySettingsReader().settingsMap["SETTINGS_WITH_DIFFERENT_SALT"]!!
+        val options = WingifyInitOptions().apply {
+            accountId = 12345
+            sdkKey = "test-sdk-key"
+            isUsageStatsDisabled = true
+        }
+        val builder = WingifyBuilder(options)
+        builder.setLogger()
+            .setContext()
+            .setSharePreferences()
+            .setSettingsManager()
+            .setStorage()
+            .setNetworkManager()
+            .setSegmentation()
+        val client = WingifyClient(settingsJson, options, builder).apply {
+            isSettingsValid = true
+        }
+        val denied = WingifyUserContext().apply {
+            id = "denied-user"
+            hasConsented = false
+        }
+
+        val all = client.getFlags(null, denied)
+        assertEquals(setOf("feature1", "feature2"), all.keys())
+        assertTrue(all.iterator().asSequence().all { !it.value.isEnabled() })
+
+        val named = client.getFlags(arrayOf("feature1"), denied)
+        assertEquals(setOf("feature1"), named.keys())
+        assertFalse(named.get("feature1").isEnabled())
+    }
 }
