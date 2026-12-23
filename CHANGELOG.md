@@ -11,7 +11,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Settings may include `retiredFlagKeys` (flag key → event names). When a feature flag or tracked event is missing from live configuration but listed as retired, the SDK still logs `FEATURE_NOT_FOUND` / `EVENT_NOT_FOUND` locally and does not send those errors to DaCDN.
 
-
 ## [1.95.0] - 2026-12-08
 
 ### Added
