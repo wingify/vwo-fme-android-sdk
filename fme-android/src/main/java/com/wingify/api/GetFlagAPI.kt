@@ -34,6 +34,7 @@ import com.vwo.models.user.GetFlag
 import com.wingify.models.user.WingifyUserContext
 import com.wingify.packages.decision_maker.DecisionMaker
 import com.vwo.packages.logger.enums.LogLevelEnum
+import com.wingify.models.isFlagRetired
 import com.wingify.services.HoldoutGroupService
 import com.wingify.services.HooksManager
 import com.wingify.services.LoggerService
@@ -579,7 +580,7 @@ object GetFlagAPI {
                     key = "FEATURE_NOT_FOUND",
                     data = mapOf("featureKey" to featureKey),
                     debugData = debugEventProps,
-                    shouldSendToVWO = true,
+                    shouldSendToVWO = !settings.isFlagRetired(featureKey),
                     serviceContainer = serviceContainer
                 )
                 getFlag.setIsEnabled(false)

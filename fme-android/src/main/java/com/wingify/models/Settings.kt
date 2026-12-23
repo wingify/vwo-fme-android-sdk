@@ -89,4 +89,8 @@ class Settings {
      */
     @SerializedName("alwaysApplySampling")
     var alwaysApplySampling: AlwaysApplySampling? = null
+
+    @JsonAdapter(RetiredFlagKeysAdapter::class)
+    @SerializedName("retiredFlagKeys")
+    var retiredFlagKeys: Map<String, List<String>>? = null
 }

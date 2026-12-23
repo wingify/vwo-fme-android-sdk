@@ -19,6 +19,7 @@ import com.wingify.ServiceContainer
 import com.wingify.constants.Constants
 import com.wingify.enums.ApiEnum
 import com.wingify.models.Settings
+import com.wingify.models.isEventRetired
 import com.wingify.models.user.WingifyUserContext
 import com.wingify.providers.StorageProvider
 import com.wingify.services.HooksManager
@@ -57,7 +58,6 @@ object TrackEventAPI {
                 hooksManager.execute(hooksManager.get())
                 return true
             } else {
-                // Log an error if the event does not exist
                 LoggerService.errorLog(
                     key = "EVENT_NOT_FOUND",
                     data = mapOf("eventName" to eventName),
@@ -66,7 +66,7 @@ object TrackEventAPI {
                         "uuid" to context.getUuid(serviceContainer),
                         "sId" to context.sessionId
                     ),
-                    shouldSendToVWO = true,
+                    shouldSendToVWO = !settings.isEventRetired(eventName),
                     serviceContainer = serviceContainer
                 )
                 return false
