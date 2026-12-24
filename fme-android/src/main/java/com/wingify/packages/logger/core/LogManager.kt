@@ -22,9 +22,13 @@ import com.wingify.interfaces.logger.LogTransport
 import com.wingify.packages.logger.Logger
 import com.vwo.packages.logger.enums.LogLevelEnum
 import com.wingify.packages.logger.transports.LogcatTransport
+import com.wingify.services.LoggerService.Companion.debugMessages
 import com.wingify.services.LoggerService.Companion.errorMessages
+import com.wingify.services.LoggerService.Companion.infoMessages
 import com.wingify.utils.LogMessageUtil.buildMessage
+import com.wingify.utils.dispatchTroubleshootingLog
 import com.wingify.utils.sendDebugEventToVWO
+import com.wingify.utils.troubleshootingEventMap
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.UUID
@@ -194,17 +198,117 @@ class LogManager(override val config: Map<String, Any>, val serviceContainer: Se
         val message = buildMessage(errorMessages[key], data as Map<String?, Any?>?)
         error(message)
 
-        if (shouldSendToVWO) {
-            val debugEventProps = mutableMapOf<String, Any>()
-            debugData?.let { debugEventProps.putAll(it) }
-            data?.let { debugEventProps.putAll(it) }
-            debugEventProps["msg_t"] = key
-            debugEventProps["lt"] = com.wingify.enums.LogLevelEnum.ERROR.name
-            debugEventProps["cg"] = DebuggerCategoryEnum.ERROR.key
-            debugEventProps["msg"] = message ?: ""
+        uploadToWingifyIfQualified(
+            shouldSendToVWO = shouldSendToVWO,
+            debugData = debugData,
+            data = data,
+            key = key,
+            message = message,
+            category = DebuggerCategoryEnum.ERROR.key,
+            type = com.wingify.enums.LogLevelEnum.ERROR.name
+        )
+    }
 
-            sendDebugEventToVWO(debugEventProps, serviceContainer)
+    /**
+     * Local debug log, uploaded only when troubleshooting qualifies.
+     *
+     * @param key Template key for the message.
+     * @param data Substitutions for the template; `null` if none.
+     * @param debugData Extra fields uploaded with the event; `null` if none.
+     * @param shouldSendToVWO `true` to attempt upload; the gate may still skip it.
+     */
+    override fun debugLog(
+        key: String,
+        data: Map<String, Any>?,
+        debugData: Map<String, Any>?,
+        shouldSendToVWO: Boolean
+    ) {
+        logAndMaybeUpload(LogLevelEnum.DEBUG, key, data, debugData, shouldSendToVWO)
+    }
+
+    /**
+     * Local info log, uploaded only when troubleshooting qualifies.
+     *
+     * @param key Template key for the message.
+     * @param data Substitutions for the template; `null` if none.
+     * @param debugData Extra fields uploaded with the event; `null` if none.
+     * @param shouldSendToVWO `true` to attempt upload; the gate may still skip it.
+     */
+    override fun infoLog(
+        key: String,
+        data: Map<String, Any>?,
+        debugData: Map<String, Any>?,
+        shouldSendToVWO: Boolean
+    ) {
+        logAndMaybeUpload(LogLevelEnum.INFO, key, data, debugData, shouldSendToVWO)
+    }
+
+    /**
+     * Writes the templated message locally, then uploads it as a troubleshooting event when asked.
+     *
+     * @param level DEBUG or INFO catalog to render from.
+     * @param key Template key for the message.
+     * @param data Substitutions for the template; `null` if none.
+     * @param debugData Extra fields uploaded with the event; `null` if none.
+     * @param shouldSendToVWO `true` to attempt upload; the gate may still skip it.
+     */
+    private fun logAndMaybeUpload(
+        level: LogLevelEnum,
+        key: String,
+        data: Map<String, Any>?,
+        debugData: Map<String, Any>?,
+        shouldSendToVWO: Boolean,
+    ) {
+        val isDebug = level == LogLevelEnum.DEBUG
+        val template = if (isDebug) debugMessages[key] else infoMessages[key]
+        val message = buildMessage(template, data as Map<String?, Any?>?)
+        if (isDebug) debug(message) else info(message)
+        if (!shouldSendToVWO) return
+        val eventLevel = if (isDebug) {
+            com.wingify.enums.LogLevelEnum.DEBUG
+        } else {
+            com.wingify.enums.LogLevelEnum.INFO
         }
+        val props = troubleshootingEventMap(key, message ?: "", data, debugData, eventLevel)
+        dispatchTroubleshootingLog(
+            configuration = serviceContainer.getSettings()?.troubleshooting,
+            userUuid = (debugData?.get("uuid") as? String)?.takeIf { it.isNotBlank() },
+            eventProps = props,
+            send = { sendDebugEventToVWO(it, serviceContainer) },
+        )
+    }
+
+    /**
+     * Uploads an error debug event when [shouldSendToVWO] is true.
+     *
+     * @param shouldSendToVWO `false` skips the upload.
+     * @param debugData Extra fields merged into the event; `null` if none.
+     * @param data Template substitutions merged into the event; `null` if none.
+     * @param key Message template key (`msg_t`).
+     * @param message Rendered log text (`msg`); empty string when `null`.
+     * @param category Debugger category (`cg`).
+     * @param type Log level name (`lt`).
+     */
+    private fun uploadToWingifyIfQualified(
+        shouldSendToVWO: Boolean,
+        debugData: Map<String, Any>?,
+        data: Map<String, Any>?,
+        key: String,
+        message: String?,
+        category: String,
+        type: String,
+    ) {
+        if (!shouldSendToVWO) return
+
+        val debugEventProps = mutableMapOf<String, Any>()
+        debugData?.let { debugEventProps.putAll(it) }
+        data?.let { debugEventProps.putAll(it) }
+        debugEventProps["msg_t"] = key
+        debugEventProps["lt"] = type
+        debugEventProps["cg"] = category
+        debugEventProps["msg"] = message ?: ""
+
+        sendDebugEventToVWO(debugEventProps, serviceContainer)
     }
 
 }

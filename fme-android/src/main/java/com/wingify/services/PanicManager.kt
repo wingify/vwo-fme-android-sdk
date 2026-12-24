@@ -183,9 +183,9 @@ class PanicManager {
     fun finishRefresh(isRefreshFromPanicClear: Boolean = false, shouldLog: Boolean = true) {
         if (!refreshInProgress.getAndSet(false) || !shouldLog) return
         if (isRefreshFromPanicClear) {
-            if (!panicActive) loggerService?.log(LogLevelEnum.INFO, "SDK_REENABLED", null)
+            if (!panicActive) logInfo("SDK_REENABLED", null)
         } else {
-            loggerService?.log(LogLevelEnum.INFO, "FORCE_REFRESH_COMPLETED", null)
+            logInfo("FORCE_REFRESH_COMPLETED", null)
         }
     }
 
@@ -304,7 +304,12 @@ class PanicManager {
         if ((json.has("d") || json.has("ev")) && !hasPanic && !hasRefresh) {
             return clearViaResponse(wasActive).also {
                 if (!wasActive) {
-                    loggerService?.log(LogLevelEnum.DEBUG, "COLLECT_RESPONSE_BATCH_ECHO_IGNORED", null)
+                    LoggerService.log(
+                        level = LogLevelEnum.DEBUG,
+                        key = "COLLECT_RESPONSE_BATCH_ECHO_IGNORED",
+                        map = null,
+                        serviceContainer = loggerService?.serviceContainer
+                    )
                 }
             }
         }
@@ -468,6 +473,12 @@ class PanicManager {
         return true
     }
 
+    /**
+     * True when this refresh timestamp is not newer than the last applied or already-pending command.
+     *
+     * @param refreshTs Candidate force-refresh timestamp from DaCDN.
+     * @return `true` when it is not newer than last applied or already pending.
+     */
     private fun isForceRefreshCommandStale(refreshTs: String): Boolean {
         if (isStale(refreshTs, lastForceRefreshTimestamp)) return true
         if (isStale(refreshTs, pendingForceRefreshTimestamp)) return true
@@ -490,12 +501,16 @@ class PanicManager {
     }
 
     /**
-     * Logs an INFO message through [loggerService] when a logger is attached.
+     * Info log on the panic path; upload follows the troubleshooting gate.
      *
-     * @param key Log message key from info-messages.json.
-     * @param map Placeholder substitutions, or null.
+     * @param key Template key.
+     * @param map Placeholder substitutions; `null` if none.
      */
-    private fun logInfo(key: String, map: Map<String?, String?>?) {
-        loggerService?.log(LogLevelEnum.INFO, key, map)
+    private fun logInfo(key: String, map: Map<String, String>? = null) {
+        LoggerService.infoLog(
+            key = key,
+            data = map?.let { HashMap<String, Any>(it) },
+            serviceContainer = loggerService?.serviceContainer
+        )
     }
 }

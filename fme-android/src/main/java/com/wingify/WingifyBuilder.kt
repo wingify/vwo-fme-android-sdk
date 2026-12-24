@@ -112,14 +112,11 @@ open class WingifyBuilder(private val options: WingifyInitOptions) {
             NetworkManager.attachClient()
         }
         NetworkManager.config?.developmentMode = false
-        loggerService?.log(
-            LogLevelEnum.DEBUG,
-            "SERVICE_INITIALIZED",
-            object : HashMap<String?, String>() {
-                init {
-                    put("service", "Network Layer")
-                }
-            })
+        LoggerService.debugLog(
+            key = "SERVICE_INITIALIZED",
+            data = mapOf("service" to "Network Layer"),
+            serviceContainer = serviceContainer
+        )
         return this
     }
 
@@ -131,14 +128,11 @@ open class WingifyBuilder(private val options: WingifyInitOptions) {
         if (options?.segmentEvaluator != null) {
             SegmentationManager().attachEvaluator(options.segmentEvaluator)
         }
-        loggerService?.log(
-            LogLevelEnum.DEBUG,
-            "SERVICE_INITIALIZED",
-            object : HashMap<String?, String>() {
-                init {
-                    put("service", "Segmentation Evaluator")
-                }
-            })
+        LoggerService.debugLog(
+            key = "SERVICE_INITIALIZED",
+            data = mapOf("service" to "Segmentation Evaluator"),
+            serviceContainer = serviceContainer
+        )
         return this
     }
 
@@ -253,13 +247,10 @@ open class WingifyBuilder(private val options: WingifyInitOptions) {
             } else {
                 this.loggerService = LoggerService(options.logger, serviceContainer)
             }
-            // Use static LoggerService for now due to existing architecture
-            loggerService?.log(
-                level = LogLevelEnum.DEBUG,
+            LoggerService.debugLog(
                 key = "SERVICE_INITIALIZED",
-                map = mapOf(
-                    "service" to "Logger"
-                )
+                data = mapOf("service" to "Logger"),
+                serviceContainer = serviceContainer
             )
             validateIntegrationCallbackConfig()
             this.serviceContainer = serviceContainer
@@ -356,16 +347,19 @@ open class WingifyBuilder(private val options: WingifyInitOptions) {
                         WingifyClient.objectMapper.readTree(originalSettingsValue)
                     if (!latestSettingJsonNode.equals(originalSettingsJsonNode)) {
                         if (shouldSkipStalePollingSettings(latestSettings)) {
-                            loggerService?.log(
-                                LogLevelEnum.INFO,
-                                "POLLING_SETTINGS_STALE",
-                                mapOf("timestamp" to pollingSnapshotId(latestSettings))
+                            LoggerService.infoLog(
+                                key = "POLLING_SETTINGS_STALE",
+                                data = mapOf("timestamp" to pollingSnapshotId(latestSettings)),
+                                serviceContainer = serviceContainer
                             )
                         } else {
                             setNewSettings(latestSettings)
                         }
                     } else {
-                        loggerService?.log(LogLevelEnum.INFO, "POLLING_NO_CHANGE_IN_SETTINGS", null)
+                        LoggerService.infoLog(
+                            key = "POLLING_NO_CHANGE_IN_SETTINGS",
+                            serviceContainer = serviceContainer
+                        )
                     }
                 } else if (latestSettings != null) {
                     setNewSettings(latestSettings)
@@ -393,7 +387,10 @@ open class WingifyBuilder(private val options: WingifyInitOptions) {
      */
     private fun setNewSettings(latestSettings: String?) {
         originalSettings = latestSettings
-        loggerService?.log(LogLevelEnum.INFO, "POLLING_SET_SETTINGS", null)
+        LoggerService.infoLog(
+            key = "POLLING_SET_SETTINGS",
+            serviceContainer = serviceContainer
+        )
         wingifyClient?.updateSettings(originalSettings, SettingsControlApplyMode.POLLING)
     }
 

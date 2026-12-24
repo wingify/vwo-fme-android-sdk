@@ -21,7 +21,6 @@ import com.wingify.ServiceContainer
 import com.wingify.constants.Constants
 import com.wingify.interfaces.networking.HttpMethods
 import com.wingify.models.request.EventArchQueryParams.EventBatchQueryParams
-import com.vwo.packages.logger.enums.LogLevelEnum
 import com.wingify.packages.network_layer.manager.NetworkManager
 import com.wingify.packages.network_layer.models.RequestModel
 
@@ -66,15 +65,22 @@ internal object BatchUploader {
         request.timeout = NETWORK_TIMEOUT
         val response = NetworkManager.post(request, serviceContainer)
         if (response?.statusCode != 200) {
-            serviceContainer?.getLoggerService()?.log(
-                LogLevelEnum.INFO, "BATCH_UPLOAD_ERROR",
-                mutableMapOf("err" to response?.error.toString())
+            LoggerService.infoLog(
+                key = "BATCH_UPLOAD_ERROR",
+                data = mapOf("err" to (response?.error?.toString() ?: "")),
+                serviceContainer = serviceContainer
             )
             return false
         }
         return true
     }
 
+    /**
+     * Collect host with `collectionPrefix` when DaCDN provided one.
+     *
+     * @param serviceContainer Source of `collectionPrefix`; `null` uses the bare host.
+     * @return Collect host, with prefix when DaCDN provided one.
+     */
     private fun getFinalUrl(serviceContainer: ServiceContainer?): String {
         val collectionPrefix = serviceContainer?.getSettings()?.collectionPrefix
         if (!collectionPrefix.isNullOrEmpty()) {

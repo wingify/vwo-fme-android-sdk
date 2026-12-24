@@ -107,7 +107,8 @@ class SegmentOperandEvaluator(val serviceContainer: ServiceContainer) {
                 attributeValue,
                 properties,
                 queryParamsObj,
-                true
+                true,
+                context
             )
         } else {
             // Process other types of operands
@@ -242,7 +243,8 @@ class SegmentOperandEvaluator(val serviceContainer: ServiceContainer) {
         dslOperandValue: String,
         properties: Map<String, Any>,
         accountId: Int?,
-        feature: Feature?
+        feature: Feature?,
+        context: WingifyUserContext?
     ): Boolean {
         // Handle 'inlist' operand
         if (dslOperandValue.contains("inlist")) {
@@ -268,7 +270,8 @@ class SegmentOperandEvaluator(val serviceContainer: ServiceContainer) {
                 attributeValue,
                 properties,
                 queryParamsObj,
-                false
+                false,
+                context
             )
         } else {
             val users =
@@ -282,13 +285,26 @@ class SegmentOperandEvaluator(val serviceContainer: ServiceContainer) {
         }
     }
 
+    /**
+     * Checks [attributeValue] against a gateway list, using the cache when it has not expired.
+     *
+     * @param feature Feature owning the list, used for the cache key; `null` skips cache.
+     * @param listId Gateway list id; `null` skips cache.
+     * @param attributeValue Value to look up in the list.
+     * @param properties Evaluation properties including `_vwoUserId`.
+     * @param queryParamsObj Gateway query params for the live check.
+     * @param isCustomVariable Distinguishes custom-variable vs other attribute cache keys.
+     * @param context User for troubleshooting logs; `null` for account-level.
+     * @return `true` when the value is in the list.
+     */
     private fun evaluateListAttribute(
         feature: Feature?,
         listId: String?,
         attributeValue: String,
         properties: Map<String, Any>,
         queryParamsObj: MutableMap<String, String>,
-        isCustomVariable: Boolean
+        isCustomVariable: Boolean,
+        context: WingifyUserContext?
     ): Boolean {
 
         val gatewayStore = StorageProvider.gatewayStore
@@ -304,10 +320,11 @@ class SegmentOperandEvaluator(val serviceContainer: ServiceContainer) {
             val value = gatewayStore.getBoolean(key)
 
             if (value != null && isValid) {
-                serviceContainer.getLoggerService()?.log(
-                    LogLevelEnum.INFO,
-                    "CACHED_EVALUATION_RESPONSE",
-                    mapOf("value" to value.toString())
+                LoggerService.infoLog(
+                    key = "CACHED_EVALUATION_RESPONSE",
+                    data = mapOf("value" to value.toString()),
+                    context = context,
+                    serviceContainer = serviceContainer
                 )
                 return value
             } else {
@@ -337,6 +354,13 @@ class SegmentOperandEvaluator(val serviceContainer: ServiceContainer) {
         }
     }
 
+    /**
+     * True when the cached list-attribute result is still within its TTL.
+     *
+     * @param key Cache key whose `_expiry` companion is checked.
+     * @param gatewayStore Local gateway response store.
+     * @return `true` when the cached result is still within its TTL.
+     */
     private fun isCachedEvaluationValid(key: String, gatewayStore: GatewayResponseStore): Boolean {
         val expiryTime = gatewayStore.getLong("${key}_expiry")
         val isValid = expiryTime > 0 && expiryTime >= System.currentTimeMillis()

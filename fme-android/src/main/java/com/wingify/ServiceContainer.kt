@@ -28,6 +28,7 @@ import com.wingify.services.HooksManager
 import com.wingify.services.LoggerService
 import com.wingify.services.PanicManager
 import com.wingify.services.SettingsManager
+import com.wingify.services.TroubleshootingMode
 import com.wingify.utils.KeyedLockUtil
 import com.wingify.utils.MegGroupPartitionUtil
 import com.wingify.utils.UsageStats
@@ -68,7 +69,7 @@ class ServiceContainer(
     private val deferImmediateBatchUploadCount = AtomicInteger(0)
     lateinit var usageStats: UsageStats
     internal var storage: Storage? = null
-    
+
     /** Campaign+variation already sent for a user this session; drops MEG sibling double-stash. */
     internal val sentVariationShownKeys: MutableSet<String> =
         Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
@@ -109,10 +110,10 @@ class ServiceContainer(
         panicManager.setOnPanicActivated {
             val discardedCount = batchManager.discardQueuedEvents(this)
             if (discardedCount > 0) {
-                getLoggerService()?.log(
-                    LogLevelEnum.INFO,
-                    "EVENTS_DISCARDED_DUE_TO_PANIC_MODE",
-                    mapOf("count" to discardedCount.toString())
+                LoggerService.infoLog(
+                    key = "EVENTS_DISCARDED_DUE_TO_PANIC_MODE",
+                    data = mapOf("count" to discardedCount.toString()),
+                    serviceContainer = this
                 )
             }
         }
@@ -203,6 +204,17 @@ class ServiceContainer(
     }
 
     /**
+     * True when DaCDN troubleshooting is live for this hashed uuid
+     * (the id UserIdUtil picked, not raw `context.id`).
+     *
+     * @param userUuid Hashed uuid to gate against; blank is account-level.
+     * @return `true` when troubleshooting may upload for this uuid.
+     */
+    fun isTroubleshootingEnabledForUuid(userUuid: String?): Boolean {
+        return TroubleshootingMode(settings).isEnabledForUuid(userUuid)
+    }
+
+    /**
      * Resolves the request host for the given HTTP method.
      * Valid gateway config overrides new/legacy hosts. On gateway parse failure, falls back to
      * new endpoints (edge/collect) or legacy hosts. POST requests append [Settings.collectionPrefix]
@@ -249,6 +261,12 @@ class ServiceContainer(
      */
     fun resolveBatchUploadScheme(): String = Constants.HTTPS_PROTOCOL
 
+    /**
+     * Legacy hostname, with [Settings.collectionPrefix] applied on POST.
+     *
+     * @param httpMethod GET vs POST; collectionPrefix applies only to POST.
+     * @return Legacy hostname, possibly with collectionPrefix.
+     */
     private fun resolveLegacyHost(httpMethod: HttpMethods): String {
         val host = settingsManager?.hostname.orEmpty()
         return appendCollectionPrefixForPost(httpMethod, host)
@@ -385,7 +403,10 @@ class ServiceContainer(
      */
     fun triggerForceRefresh(isRefreshFromPanicClear: Boolean = false) {
         if (!panicManager.tryStartRefresh()) {
-            getLoggerService()?.log(LogLevelEnum.DEBUG, "FORCE_REFRESH_ALREADY_IN_PROGRESS", null)
+            LoggerService.debugLog(
+                key = "FORCE_REFRESH_ALREADY_IN_PROGRESS",
+                serviceContainer = this
+            )
             return
         }
         val handler = forceRefreshHandler ?: run {

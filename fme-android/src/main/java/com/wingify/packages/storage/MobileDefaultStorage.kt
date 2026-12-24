@@ -18,7 +18,6 @@ package com.wingify.packages.storage
 
 import com.wingify.constants.Constants
 import com.wingify.models.user.WingifyInitOptions
-import com.vwo.packages.logger.enums.LogLevelEnum
 import com.wingify.providers.StorageProvider.contextRef
 import com.wingify.services.LoggerService
 import com.wingify.utils.toMap
@@ -126,12 +125,9 @@ class MobileDefaultStorage(private val initOptions: WingifyInitOptions) : Connec
         val stringValue = storage?.getFeatureKey(key)
         // Check if the key exists in the storage
         if (stringValue.isNullOrEmpty()) {
-            LoggerService.log(
-                level = LogLevelEnum.INFO,
+            LoggerService.infoLog(
                 key = "ERROR_READING_DATA_FROM_BROWSER_STORAGE",
-                map = mapOf(
-                    Constants.ERR to "value not found in storage"
-                ),
+                data = mapOf(Constants.ERR to "value not found in storage"),
                 serviceContainer = null
             )
             return null

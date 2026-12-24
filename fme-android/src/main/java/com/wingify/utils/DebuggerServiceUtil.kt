@@ -16,14 +16,56 @@
 
 package com.wingify.utils
 
+import com.vwo.packages.logger.enums.LogLevelEnum
 import com.wingify.ServiceContainer
 import com.wingify.enums.EventEnum
 import com.wingify.models.ErrorLogSamplingKeys
+import com.wingify.services.LoggerService
 
 /**
  * Utility functions for handling debugger service operations including
  * filtering sensitive properties and extracting decision keys.
  */
+
+private val troubleshootingSendDepth = ThreadLocal<Int>()
+
+private val troubleshootingFeedbackLogKeys = setOf(
+    "BATCH_PROCESSING_FINISHED",
+    "BATCH_UPLOAD_ERROR",
+    "COLLECT_RESPONSE_BATCH_ECHO_IGNORED",
+)
+
+/**
+ * True for nested send and batch-flush keys so a failed debug POST cannot enqueue another.
+ *
+ * @param messageKey `msg_t` of the event being sent; `null` is never a feedback key.
+ * @return `true` when this send must stay local.
+ */
+internal fun shouldSkipTroubleshootingUpload(messageKey: String?): Boolean {
+    if ((troubleshootingSendDepth.get() ?: 0) > 0) return true
+    return messageKey != null && messageKey in troubleshootingFeedbackLogKeys
+}
+
+/**
+ * Marks the current thread as inside a debug upload so nested logs stay local.
+ *
+ * @param T Return type of [block].
+ * @param block Work that performs the debug POST.
+ * @return Result of [block].
+ */
+internal fun <T> withTroubleshootingUpload(block: () -> T): T {
+    val nextDepth = (troubleshootingSendDepth.get() ?: 0) + 1
+    troubleshootingSendDepth.set(nextDepth)
+    try {
+        return block()
+    } finally {
+        if (nextDepth <= 1) {
+            troubleshootingSendDepth.remove()
+        } else {
+            troubleshootingSendDepth.set(nextDepth - 1)
+        }
+    }
+}
 
 /**
  * Extracts only the required fields from a decision object.
@@ -62,7 +104,7 @@ fun extractDecisionKeys(decisionObj: Map<String, Any> = emptyMap()): Map<String,
  * subject to sampling when `alwaysApplySampling.client` is true (`sampling.debug.client` from
  * DaCDN settings). When that flag is false or missing, sampled keys are always sent.
  * Keys not listed in [ErrorLogSamplingKeys.sampled] are sent without sampling.
- * No-op while panic is latched.
+ * Nested send and batch flush keys stay local so a failed debug POST cannot enqueue another.
  *
  * @param eventProps The properties for the debug event (must include `msg_t` for error keys).
  * @param serviceContainer ServiceContainer for account-specific settings and context.
@@ -71,41 +113,41 @@ fun sendDebugEventToVWO(
     eventProps: Map<String, Any> = emptyMap(),
     serviceContainer: ServiceContainer,
 ) {
+    val messageKey = eventProps["msg_t"] as? String
+    if (shouldSkipTroubleshootingUpload(messageKey)) return
+
     if (serviceContainer.panicManager.isPanicActive()) {
-        serviceContainer.getLoggerService()?.log(
-            com.vwo.packages.logger.enums.LogLevelEnum.INFO,
-            "API_BLOCKED_BY_PANIC_MODE",
-            mapOf("apiName" to "debug")
+        LoggerService.log(
+            level = LogLevelEnum.INFO,
+            key = "API_BLOCKED_BY_PANIC_MODE",
+            map = mapOf("apiName" to "debug"),
+            serviceContainer = serviceContainer
         )
         return
     }
 
     try {
-        val errorKey = eventProps["msg_t"] as? String
-        if (ErrorLogSamplingKeys.isSampled(errorKey)) {
-            if (!InternalEventSamplingUtil.isSampledDebugEventQualified(serviceContainer.getSettings())) {
-                return
+        withTroubleshootingUpload {
+            if (ErrorLogSamplingKeys.isSampled(messageKey)) {
+                if (!InternalEventSamplingUtil.isSampledDebugEventQualified(serviceContainer.getSettings())) {
+                    return@withTroubleshootingUpload
+                }
             }
+
+            val properties = NetworkUtil.Companion.getEventsBaseProperties(
+                EventEnum.VWO_DEBUGGER_EVENT.value,
+                null,
+                null,
+                serviceContainer
+            )
+            val payload = NetworkUtil.Companion.getDebuggerEventPayload(eventProps, serviceContainer)
+            NetworkUtil.Companion.sendMessagingEvent(
+                properties,
+                payload,
+                serviceContainer,
+                EventEnum.VWO_DEBUGGER_EVENT.value
+            )
         }
-
-        // create query parameters
-        val properties = NetworkUtil.Companion.getEventsBaseProperties(
-            EventEnum.VWO_DEBUGGER_EVENT.value,
-            null,
-            null,
-            serviceContainer
-        )
-
-        // create payload
-        val payload = NetworkUtil.Companion.getDebuggerEventPayload(eventProps, serviceContainer)
-
-        // send event
-        NetworkUtil.Companion.sendMessagingEvent(
-            properties,
-            payload,
-            serviceContainer,
-            EventEnum.VWO_DEBUGGER_EVENT.value
-        )
     } catch (e: Exception) {
         // Silently catch any exceptions to prevent disrupting normal flow
     }

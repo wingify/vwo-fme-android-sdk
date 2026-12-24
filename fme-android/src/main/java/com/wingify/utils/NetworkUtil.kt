@@ -39,6 +39,7 @@ import com.vwo.packages.logger.enums.LogLevelEnum
 import com.wingify.packages.network_layer.manager.NetworkManager
 import com.wingify.packages.network_layer.models.RequestModel
 import com.wingify.providers.StorageProvider
+import com.wingify.services.LoggerService
 import com.wingify.services.PeriodicDataUploader
 import java.util.Calendar
 import kotlin.collections.set
@@ -342,16 +343,16 @@ class NetworkUtil {
                 addCustomVariablesToVisitorProps(properties, context, settings, serviceContainer)
             }
 
-            serviceContainer.getLoggerService()?.log(
-                LogLevelEnum.DEBUG,
-                "IMPRESSION_FOR_TRACK_USER",
-                object : HashMap<String?, String?>() {
-                    init {
-                        put("accountId", settings.accountId.toString())
-                        put("userId", userId)
-                        put("campaignId", campaignId.toString())
-                    }
-                })
+            LoggerService.debugLog(
+                key = "IMPRESSION_FOR_TRACK_USER",
+                data = mapOf(
+                    "accountId" to settings.accountId.toString(),
+                    "userId" to (userId ?: ""),
+                    "campaignId" to campaignId.toString()
+                ),
+                context = context,
+                serviceContainer = serviceContainer
+            )
             val payload: Map<*, *> =
                 WingifyClient.objectMapper.convertValue(properties, MutableMap::class.java)
             return removeNullValues(payload)
@@ -385,16 +386,16 @@ class NetworkUtil {
             )
             properties.d?.event?.props?.setCustomEvent(true)
             addCustomEventProperties(properties, eventProperties)
-            serviceContainer.getLoggerService()?.log(
-                LogLevelEnum.DEBUG,
-                "IMPRESSION_FOR_TRACK_GOAL",
-                object : HashMap<String?, String?>() {
-                    init {
-                        put("eventName", eventName)
-                        put("accountId", settings.accountId.toString())
-                        put("userId", userId)
-                    }
-                })
+            LoggerService.debugLog(
+                key = "IMPRESSION_FOR_TRACK_GOAL",
+                data = mapOf(
+                    "eventName" to eventName,
+                    "accountId" to settings.accountId.toString(),
+                    "userId" to (userId ?: "")
+                ),
+                context = context,
+                serviceContainer = serviceContainer
+            )
             val payload: Map<*, *> =
                 WingifyClient.objectMapper.convertValue(properties, MutableMap::class.java)
             return removeNullValues(payload)
@@ -441,16 +442,16 @@ class NetworkUtil {
             )
             properties.d?.event?.props?.setCustomEvent(true)
             properties.d?.visitor?.props?.putAll(attributeMap)
-            serviceContainer.getLoggerService()?.log(
-                LogLevelEnum.DEBUG,
-                "IMPRESSION_FOR_SYNC_VISITOR_PROP",
-                object : HashMap<String?, String?>() {
-                    init {
-                        put("eventName", eventName)
-                        put("accountId", settings.accountId.toString())
-                        put("userId", userId)
-                    }
-                })
+            LoggerService.debugLog(
+                key = "IMPRESSION_FOR_SYNC_VISITOR_PROP",
+                data = mapOf(
+                    "eventName" to eventName,
+                    "accountId" to settings.accountId.toString(),
+                    "userId" to (userId ?: "")
+                ),
+                context = context,
+                serviceContainer = serviceContainer
+            )
             val payload: Map<*, *> =
                 WingifyClient.objectMapper.convertValue(properties, MutableMap::class.java)
             return removeNullValues(payload)
@@ -489,16 +490,16 @@ class NetworkUtil {
             if (featureId != null) {
                 properties.d?.event?.props?.fId = featureId
             }
-            serviceContainer.getLoggerService()?.log(
-                LogLevelEnum.DEBUG,
-                "IMPRESSION_FOR_USER_TRACKED",
-                object : HashMap<String?, String?>() {
-                    init {
-                        put("accountId", settings.accountId.toString())
-                        put("userId", userId)
-                        put("featureKey", featureKey)
-                    }
-                })
+            LoggerService.debugLog(
+                key = "IMPRESSION_FOR_USER_TRACKED",
+                data = mapOf(
+                    "accountId" to settings.accountId.toString(),
+                    "userId" to (userId ?: ""),
+                    "featureKey" to featureKey
+                ),
+                context = context,
+                serviceContainer = serviceContainer
+            )
             val payload: Map<*, *> =
                 WingifyClient.objectMapper.convertValue(properties, MutableMap::class.java)
             return removeNullValues(payload)
@@ -643,13 +644,18 @@ class NetworkUtil {
                         serviceContainer.getSettingsManager()?.port ?: 0
                     )
                     request.eventName = eventName
-                    serviceContainer.getLoggerService()?.log(
-                        LogLevelEnum.DEBUG, "PANIC_HEARTBEAT_SENT", mapOf("userId" to context.id)
+                    LoggerService.debugLog(
+                        key = "PANIC_HEARTBEAT_SENT",
+                        data = mapOf("userId" to (context.id ?: "")),
+                        context = context,
+                        serviceContainer = serviceContainer
                     )
                     val response = NetworkManager.post(request, serviceContainer)
                     if (response != null && response.statusCode == 200) {
-                        serviceContainer.getLoggerService()?.log(
-                            LogLevelEnum.DEBUG, "PANIC_HEARTBEAT_RESPONSE_RECEIVED", null
+                        LoggerService.debugLog(
+                            key = "PANIC_HEARTBEAT_RESPONSE_RECEIVED",
+                            context = context,
+                            serviceContainer = serviceContainer
                         )
                     } else {
                         serviceContainer.getLoggerService()?.log(
@@ -716,6 +722,14 @@ class NetworkUtil {
             }
         }
 
+        /**
+         * POSTs immediately so DaCDN panic/forceRefresh on the response is applied this round-trip.
+         *
+         * @param queryParams Collect query string; `null` if none.
+         * @param payload Event body; `null` if none.
+         * @param serviceContainer Host, scheme, and panic handling.
+         * @param eventName Event name stamped on the request.
+         */
         fun sendGatewayEvent(
             queryParams: MutableMap<String, String>?,
             payload: Map<String, Any?>?,
@@ -751,6 +765,14 @@ class NetworkUtil {
             }
         }
 
+        /**
+         * POSTs a messaging event through collect.
+         *
+         * @param properties Collect query string; `null` if none.
+         * @param payload Event body; `null` if none.
+         * @param serviceContainer Host, scheme, and panic handling.
+         * @param eventName Event name stamped on the request.
+         */
         fun sendMessagingEvent(
             properties: MutableMap<String, String>?,
             payload: Map<String, Any?>?,
@@ -774,15 +796,14 @@ class NetworkUtil {
                 // Same as sendGatewayEvent: init / usage-stats / debug responses may carry panicMode / forceRefresh.
                 postCollectImmediately(request, serviceContainer)
             } catch (exception: Exception) {
-                serviceContainer.getLoggerService()?.log(
-                    LogLevelEnum.DEBUG,
-                    "NETWORK_CALL_FAILED",
-                    object : HashMap<String?, String?>() {
-                        init {
-                            put("method", HttpMethods.POST.value)
-                            put("err", exception.toString())
-                        }
-                    })
+                LoggerService.debugLog(
+                    key = "NETWORK_CALL_FAILED",
+                    data = mapOf(
+                        "method" to HttpMethods.POST.value,
+                        "err" to exception.toString()
+                    ),
+                    serviceContainer = serviceContainer
+                )
             }
         }
 

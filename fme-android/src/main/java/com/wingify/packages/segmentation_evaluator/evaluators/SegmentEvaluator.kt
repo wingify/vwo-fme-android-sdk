@@ -139,7 +139,8 @@ class SegmentEvaluator(val serviceContainer: ServiceContainer) {
                 subDsl.toString(),
                 properties,
                 settings?.accountId,
-                feature
+                feature,
+                context
             )
 
             SegmentOperatorValueEnum.UA -> return SegmentOperandEvaluator(serviceContainer).evaluateUserAgentDSL(

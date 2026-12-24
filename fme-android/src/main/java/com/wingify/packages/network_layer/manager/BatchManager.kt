@@ -20,8 +20,8 @@ package com.wingify.packages.network_layer.manager
 import SdkDataManager
 import com.wingify.WingifyClient
 import com.wingify.models.OfflineEventData
-import com.vwo.packages.logger.enums.LogLevelEnum
 import com.wingify.services.BatchUploader
+import com.wingify.services.LoggerService
 import com.wingify.ServiceContainer
 import com.wingify.providers.ServiceContainerProvider
 import kotlinx.coroutines.Dispatchers
@@ -70,10 +70,10 @@ internal object BatchManager {
         if (isPanicActiveForContainer(serviceContainer)) {
             val dropped = discardQueuedEvents(serviceContainer)
             if (dropped > 0) {
-                serviceContainer?.getLoggerService()?.log(
-                    LogLevelEnum.DEBUG,
-                    "BATCH_FLUSH_BLOCKED_BY_PANIC_MODE",
-                    mapOf("name" to entryName, "count" to dropped.toString())
+                LoggerService.debugLog(
+                    key = "BATCH_FLUSH_BLOCKED_BY_PANIC_MODE",
+                    data = mapOf("name" to entryName, "count" to dropped.toString()),
+                    serviceContainer = serviceContainer
                 )
             }
             return true
@@ -154,10 +154,10 @@ internal object BatchManager {
                     )
                 if (batchServiceContainer?.panicManager?.isPanicActive() == true) {
                     removeStoredData(batch)
-                    batchServiceContainer.getLoggerService()?.log(
-                        LogLevelEnum.DEBUG,
-                        "BATCH_FLUSH_BLOCKED_BY_PANIC_MODE",
-                        mapOf("name" to entryName, "count" to batch.size.toString())
+                    LoggerService.debugLog(
+                        key = "BATCH_FLUSH_BLOCKED_BY_PANIC_MODE",
+                        data = mapOf("name" to entryName, "count" to batch.size.toString()),
+                        serviceContainer = batchServiceContainer
                     )
                     return@forEach
                 }
@@ -166,10 +166,10 @@ internal object BatchManager {
                 }
                 if (batchServiceContainer?.panicManager?.isPanicActive() == true) {
                     removeStoredData(batch)
-                    batchServiceContainer.getLoggerService()?.log(
-                        LogLevelEnum.DEBUG,
-                        "BATCH_FLUSH_BLOCKED_BY_PANIC_MODE",
-                        mapOf("name" to entryName, "count" to batch.size.toString())
+                    LoggerService.debugLog(
+                        key = "BATCH_FLUSH_BLOCKED_BY_PANIC_MODE",
+                        data = mapOf("name" to entryName, "count" to batch.size.toString()),
+                        serviceContainer = batchServiceContainer
                     )
                     return@forEach
                 }
@@ -185,14 +185,14 @@ internal object BatchManager {
                 }
                 result = isUploaded && result
                 if ((isUploaded && count > 0) || !isUploaded) {
-                    batchServiceContainer?.getLoggerService()?.log(
-                        LogLevelEnum.INFO,
-                        "BATCH_PROCESSING_FINISHED",
-                        mapOf(
+                    LoggerService.infoLog(
+                        key = "BATCH_PROCESSING_FINISHED",
+                        data = mapOf(
                             "status" to isUploaded.toString(),
                             "name" to entryName,
                             "count" to count.toString()
-                        )
+                        ),
+                        serviceContainer = batchServiceContainer
                     )
                 }
             }
@@ -287,10 +287,10 @@ internal object BatchManager {
                 serviceContainer
             )
         }
-        serviceContainer.getLoggerService()?.log(
-            LogLevelEnum.INFO,
-            "ONLINE_BATCH_PROCESSING_STATUS",
-            mapOf("status" to status)
+        LoggerService.infoLog(
+            key = "ONLINE_BATCH_PROCESSING_STATUS",
+            data = mapOf("status" to status),
+            serviceContainer = serviceContainer
         )
     }
 }

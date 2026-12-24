@@ -17,10 +17,14 @@
 
 package com.wingify.enums
 
+/**
+ * Category stamped on `vwo_sdkDebug` events.
+ */
 enum class DebuggerCategoryEnum(val key: String) {
     NETWORK("network"),
     DECISION("decision"),
     INITIALIZATION("initialization"),
     RETRY("retry"),
-    ERROR("error")
+    ERROR("error"),
+    TROUBLESHOOTING("troubleshooting")
 }

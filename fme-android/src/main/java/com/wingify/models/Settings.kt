@@ -105,4 +105,7 @@ class Settings {
     @JsonAdapter(RetiredFlagKeysAdapter::class)
     @SerializedName("retiredFlagKeys")
     var retiredFlagKeys: Map<String, List<String>>? = null
+
+    @SerializedName("troubleshooting")
+    var troubleshooting: TroubleshootingConfiguration? = null
 }

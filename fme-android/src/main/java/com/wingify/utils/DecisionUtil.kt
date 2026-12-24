@@ -29,6 +29,7 @@ import com.vwo.models.user.GetFlag
 import com.wingify.models.user.WingifyUserContext
 import com.wingify.packages.decision_maker.DecisionMaker
 import com.vwo.packages.logger.enums.LogLevelEnum
+import com.wingify.services.LoggerService
 import com.wingify.services.CampaignDecisionService
 import com.wingify.services.StorageService
 import com.wingify.models.Storage
@@ -114,17 +115,17 @@ class DecisionUtil {
                     }
                 }
             } else {
-                serviceContainer.getLoggerService()?.log(
-                    LogLevelEnum.INFO,
-                    "WHITELISTING_SKIP",
-                    object : HashMap<String?, String?>() {
-                        init {
-                            put("userId", context.id)
-                            put("ruleType", forceRuleTypeLabel(campaign))
-                            put("campaignKey", forceCampaignKey(campaign))
-                            put("variation", "")
-                        }
-                    })
+                LoggerService.infoLog(
+                    key = "WHITELISTING_SKIP",
+                    data = mapOf(
+                        "userId" to (context.id ?: ""),
+                        "ruleType" to forceRuleTypeLabel(campaign),
+                        "campaignKey" to (forceCampaignKey(campaign) ?: ""),
+                        "variation" to ""
+                    ),
+                    context = context,
+                    serviceContainer = serviceContainer
+                )
             }
         }
 
@@ -206,15 +207,15 @@ class DecisionUtil {
                             )
                         )
                     } else if (storedData != null && storedData.experimentId != null && storedData.experimentKey != null) {
-                        serviceContainer.getLoggerService()?.log(
-                            LogLevelEnum.INFO,
-                            "MEG_CAMPAIGN_FOUND_IN_STORAGE",
-                            object : HashMap<String?, String?>() {
-                                init {
-                                    put("campaignKey", storedData.experimentKey)
-                                    put("userId", context.id)
-                                }
-                            })
+                        LoggerService.infoLog(
+                            key = "MEG_CAMPAIGN_FOUND_IN_STORAGE",
+                            data = mapOf(
+                                "campaignKey" to (storedData.experimentKey ?: ""),
+                                "userId" to (context.id ?: "")
+                            ),
+                            context = context,
+                            serviceContainer = serviceContainer
+                        )
                         if (storedData.experimentId === campaignId) {
                             if (campaign.type == CampaignTypeEnum.PERSONALIZE.value) {
                                 // if personalise then check if the reqeusted variation is the winner
@@ -415,35 +416,33 @@ class DecisionUtil {
         val logUserId = BucketingIdResolver.formatUserIdForLogging(userId, bucketingId)
 
         if (variation == null) {
-            serviceContainer.getLoggerService()?.log(
-                LogLevelEnum.INFO,
-                "USER_CAMPAIGN_BUCKET_INFO",
-                object : HashMap<String?, String?>() {
-                    init {
-                        put("userId", logUserId)
-                        put(
-                            "campaignKey",
-                            if (campaign.type.equals(CampaignTypeEnum.AB.value))
-                                campaign.key
-                            else
-                                campaign.name + "_" + campaign.ruleKey
-                        )
-                        put("status", "did not get any variation")
-                    }
-                })
+            LoggerService.infoLog(
+                key = "USER_CAMPAIGN_BUCKET_INFO",
+                data = mapOf(
+                    "userId" to logUserId,
+                    "campaignKey" to if (campaign.type == CampaignTypeEnum.AB.value) {
+                        campaign.key ?: ""
+                    } else {
+                        "${campaign.name.orEmpty()}_${campaign.ruleKey.orEmpty()}"
+                    },
+                    "status" to "did not get any variation"
+                ),
+                context = context,
+                serviceContainer = serviceContainer
+            )
             return null
         }
 
-        serviceContainer.getLoggerService()?.log(
-            LogLevelEnum.INFO,
-            "USER_CAMPAIGN_BUCKET_INFO",
-            object : HashMap<String?, String?>() {
-                init {
-                    put("userId", logUserId)
-                    put("campaignKey", campaign.ruleKey)
-                    put("status", "got variation: " + variation.name)
-                }
-            })
+        LoggerService.infoLog(
+            key = "USER_CAMPAIGN_BUCKET_INFO",
+            data = mapOf(
+                "userId" to logUserId,
+                "campaignKey" to (campaign.ruleKey ?: ""),
+                "status" to "got variation: ${variation.name}"
+            ),
+            context = context,
+            serviceContainer = serviceContainer
+        )
         return variation
     }
 
@@ -468,6 +467,16 @@ class DecisionUtil {
         return whitelistingResult
     }
 
+    /**
+     * Records whether Forced Variation targeting passed, including the matched variation when it did.
+     *
+     * @param campaign Rule being force-targeted.
+     * @param context User under evaluation.
+     * @param serviceContainer Logger and troubleshooting gate.
+     * @param status Passed or failed.
+     * @param variationString Matched variation label; empty when none.
+     * @param messageKey Log template key; defaults to `WHITELISTING_STATUS`.
+     */
     private fun logWhitelistingStatus(
         campaign: Campaign,
         context: WingifyUserContext,
@@ -476,16 +485,18 @@ class DecisionUtil {
         variationString: String = "",
         messageKey: String = "WHITELISTING_STATUS"
     ) {
-        serviceContainer.getLoggerService()
-            ?.log(LogLevelEnum.INFO, messageKey, object : HashMap<String?, String?>() {
-                init {
-                    put("userId", context.id)
-                    put("ruleType", forceRuleTypeLabel(campaign))
-                    put("campaignKey", forceCampaignKey(campaign))
-                    put("status", status.status)
-                    put("variationString", variationString)
-                }
-            })
+        LoggerService.infoLog(
+            key = messageKey,
+            data = mapOf(
+                "userId" to (context.id ?: ""),
+                "ruleType" to forceRuleTypeLabel(campaign),
+                "campaignKey" to (forceCampaignKey(campaign) ?: ""),
+                "status" to status.status,
+                "variationString" to variationString
+            ),
+            context = context,
+            serviceContainer = serviceContainer
+        )
     }
 
     /**
@@ -586,20 +597,21 @@ class DecisionUtil {
 
         for (variation in campaign.variations!!) {
             if (variation.segments.isEmpty()) {
-                serviceContainer.getLoggerService()?.log(
-                    LogLevelEnum.INFO,
-                    "WHITELISTING_SKIP",
-                    object : HashMap<String?, String?>() {
-                        init {
-                            put("userId", context.id)
-                            put("ruleType", forceRuleTypeLabel(campaign))
-                            put("campaignKey", forceCampaignKey(campaign))
-                            put(
-                                "variation",
-                                if (variation.name?.isNotEmpty() == true) "for variation: " + variation.name else ""
-                            )
+                LoggerService.infoLog(
+                    key = "WHITELISTING_SKIP",
+                    data = mapOf(
+                        "userId" to (context.id ?: ""),
+                        "ruleType" to forceRuleTypeLabel(campaign),
+                        "campaignKey" to (forceCampaignKey(campaign) ?: ""),
+                        "variation" to if (variation.name?.isNotEmpty() == true) {
+                            "for variation: ${variation.name}"
+                        } else {
+                            ""
                         }
-                    })
+                    ),
+                    context = context,
+                    serviceContainer = serviceContainer
+                )
                 continue
             }
 
@@ -682,17 +694,17 @@ class DecisionUtil {
         val variation = campaign.variations?.getOrNull(0) ?: return null
         val whitelistSegments = variation.whitelistedSegments
         if (whitelistSegments.isNullOrEmpty()) {
-            serviceContainer.getLoggerService()?.log(
-                LogLevelEnum.INFO,
-                "WHITELISTING_SKIP",
-                object : HashMap<String?, String?>() {
-                    init {
-                        put("userId", context.id)
-                        put("ruleType", forceRuleTypeLabel(campaign))
-                        put("campaignKey", forceCampaignKey(campaign))
-                        put("variation", "")
-                    }
-                })
+            LoggerService.infoLog(
+                key = "WHITELISTING_SKIP",
+                data = mapOf(
+                    "userId" to (context.id ?: ""),
+                    "ruleType" to forceRuleTypeLabel(campaign),
+                    "campaignKey" to (forceCampaignKey(campaign) ?: ""),
+                    "variation" to ""
+                ),
+                context = context,
+                serviceContainer = serviceContainer
+            )
             return null
         }
 
@@ -712,6 +724,12 @@ class DecisionUtil {
         return whitelistingResultMap(FunctionUtil.cloneObject(variation) as Variation)
     }
 
+    /**
+     * Packs a whitelisted variation into the map evaluateWhitelisting callers expect.
+     *
+     * @param whitelistedVariation Variation that passed force targeting; `null` yields `null`.
+     * @return Map with `variation`, `variationName`, and `variationId`, or `null`.
+     */
     private fun whitelistingResultMap(whitelistedVariation: Variation?): Map<String, Any?>? {
         if (whitelistedVariation == null) {
             return null

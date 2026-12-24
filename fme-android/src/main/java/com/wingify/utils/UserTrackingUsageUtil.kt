@@ -23,8 +23,8 @@ import com.wingify.models.Feature
 import com.wingify.models.Settings
 import com.vwo.models.user.GetFlag
 import com.wingify.models.user.WingifyUserContext
-import com.vwo.packages.logger.enums.LogLevelEnum
 import com.wingify.packages.network_layer.manager.BatchManager
+import com.wingify.services.LoggerService
 import com.wingify.packages.network_layer.manager.NetworkManager
 import com.wingify.packages.network_layer.models.RequestModel
 import com.wingify.providers.StorageProvider.ipAddress
@@ -144,14 +144,15 @@ object UserTrackingUsageUtil {
 
         NetworkManager.addToBatch(request, serviceContainer)
 
-        serviceContainer.getLoggerService()?.log(
-            LogLevelEnum.DEBUG,
-            "USER_TRACKED",
-            mapOf(
+        LoggerService.debugLog(
+            key = "USER_TRACKED",
+            data = mapOf(
                 "accountId" to settings.accountId.toString(),
-                "userId" to context.id,
+                "userId" to (context.id ?: ""),
                 "featureKey" to featureKey,
             ),
+            context = context,
+            serviceContainer = serviceContainer
         )
 
         if (serviceContainer.onlineBatchUploadManager.isBatchingDisabled()

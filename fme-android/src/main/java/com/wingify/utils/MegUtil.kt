@@ -32,6 +32,7 @@ import com.vwo.packages.logger.enums.LogLevelEnum
 import com.wingify.Wingify
 import com.wingify.services.CampaignDecisionService
 import com.wingify.services.HoldoutGroupService
+import com.wingify.services.LoggerService
 import com.wingify.services.StorageService
 import com.wingify.utils.CampaignUtil.getBucketingSeed
 import kotlin.collections.iterator
@@ -108,14 +109,15 @@ class MegUtil {
 
             if (isInHoldout && holdoutId.isNullOrEmpty().not()) {
                 featureToSkip.add(featureKey)
-                serviceContainer.getLoggerService()?.log(
-                    level = LogLevelEnum.DEBUG,
+                LoggerService.debugLog(
                     key = "PART_OF_HOLDOUT_IN_MEG",
-                    map = mapOf(
+                    data = mapOf(
                         "featureKey" to featureKey,
                         "userId" to "${context.id}",
                         "holdoutId" to "$holdoutId",
-                    )
+                    ),
+                    context = context,
+                    serviceContainer = serviceContainer
                 )
                 continue
             }
@@ -143,10 +145,9 @@ class MegUtil {
                 holdoutStorageMap["holdout"] = true
                 StorageDecorator().setDataInStorage(holdoutStorageMap, storageService)
 
-                serviceContainer.getLoggerService()?.log(
-                    level = LogLevelEnum.DEBUG,
+                LoggerService.debugLog(
                     key = "PART_OF_HOLDOUT_IN_MEG",
-                    map = mapOf(
+                    data = mapOf(
                         "featureKey" to featureKey,
                         "userId" to "${context.id}",
                         "holdoutId" to holdoutGroups.joinToString(
@@ -154,7 +155,9 @@ class MegUtil {
                             prefix = "[",
                             postfix = "]",
                             transform = { "${it.id}" }),
-                    )
+                    ),
+                    context = context,
+                    serviceContainer = serviceContainer
                 )
             }
         }
@@ -315,13 +318,12 @@ class MegUtil {
         }
 
         // no rollout rule, evaluate experiments
-        serviceContainer.getLoggerService()?.log(
-            LogLevelEnum.INFO, "MEG_SKIP_ROLLOUT_EVALUATE_EXPERIMENTS",
-            object : HashMap<String?, String?>() {
-                init {
-                    put("featureKey", featureKey)
-                }
-            })
+        LoggerService.infoLog(
+            key = "MEG_SKIP_ROLLOUT_EVALUATE_EXPERIMENTS",
+            data = mapOf("featureKey" to featureKey),
+            context = context,
+            serviceContainer = serviceContainer
+        )
         return true
     }
 
@@ -373,15 +375,15 @@ class MegUtil {
                                 storedData.experimentVariationId!!
                             )
                             if (variation != null) {
-                                serviceContainer.getLoggerService()?.log(
-                                    LogLevelEnum.INFO,
-                                    "MEG_CAMPAIGN_FOUND_IN_STORAGE",
-                                    object : HashMap<String?, String?>() {
-                                        init {
-                                            put("campaignKey", storedData.experimentKey)
-                                            put("userId", context.id)
-                                        }
-                                    })
+                                LoggerService.infoLog(
+                                    key = "MEG_CAMPAIGN_FOUND_IN_STORAGE",
+                                    data = mapOf(
+                                        "campaignKey" to (storedData.experimentKey ?: ""),
+                                        "userId" to (context.id ?: "")
+                                    ),
+                                    context = context,
+                                    serviceContainer = serviceContainer
+                                )
                                 if (eligibleCampaignsWithStorage.none { c -> c.key == campaign.key }) {
                                     eligibleCampaignsWithStorage.add(campaign)
                                 }
@@ -403,18 +405,19 @@ class MegUtil {
                         context
                     )
                 ) {
-                    serviceContainer.getLoggerService()?.log(
-                        LogLevelEnum.INFO,
-                        "MEG_CAMPAIGN_ELIGIBLE",
-                        object : HashMap<String?, String?>() {
-                            init {
-                                put(
-                                    "campaignKey",
-                                    if (campaign.type == CampaignTypeEnum.AB.value) campaign.key else campaign.name + "_" + campaign.ruleKey
-                                )
-                                put("userId", context.id)
-                            }
-                        })
+                    LoggerService.infoLog(
+                        key = "MEG_CAMPAIGN_ELIGIBLE",
+                        data = mapOf(
+                            "campaignKey" to if (campaign.type == CampaignTypeEnum.AB.value) {
+                                campaign.key ?: ""
+                            } else {
+                                "${campaign.name.orEmpty()}_${campaign.ruleKey.orEmpty()}"
+                            },
+                            "userId" to (context.id ?: "")
+                        ),
+                        context = context,
+                        serviceContainer = serviceContainer
+                    )
                     eligibleCampaigns.add(campaign)
                     continue
                 }
@@ -466,19 +469,15 @@ class MegUtil {
                 } catch (e: JsonProcessingException) {
                     throw RuntimeException(e)
                 }
-                val finalWinnerCampaign: Variation? = winnerCampaign
-                val map = mutableMapOf<String, String>().apply {
-                    put(
-                        "campaignKey",
-                        (if (finalWinnerCampaign?.type.equals(CampaignTypeEnum.AB.value)) finalWinnerCampaign!!.key else finalWinnerCampaign!!.name + "_" + finalWinnerCampaign.ruleKey)!!
-                    )
-                    put("groupId", groupId.toString())
-                    context.id?.let { put("userId", it) }
-                }
-                serviceContainer.getLoggerService()?.log(
-                    LogLevelEnum.INFO,
-                    "MEG_WINNER_CAMPAIGN",
-                    map as Map<String?, String?>
+                LoggerService.infoLog(
+                    key = "MEG_WINNER_CAMPAIGN",
+                    data = mapOf(
+                        "campaignKey" to megCampaignKey(winnerCampaign),
+                        "groupId" to groupId.toString(),
+                        "userId" to (context.id ?: "")
+                    ),
+                    context = context,
+                    serviceContainer = serviceContainer
                 )
             } else if (eligibleCampaignsWithStorage.size > 1 && megAlgoNumber == Constants.RANDOM_ALGO) {
                 winnerCampaign = normalizeWeightsAndFindWinningCampaign(
@@ -514,24 +513,17 @@ class MegUtil {
                     } catch (e: JsonProcessingException) {
                         throw RuntimeException(e)
                     }
-                    val finalWinnerCampaign1: Variation = winnerCampaign
-                    serviceContainer.getLoggerService()?.log(
-                        LogLevelEnum.INFO,
-                        "MEG_WINNER_CAMPAIGN",
-                        object : HashMap<String?, String?>() {
-                            init {
-                                put(
-                                    "campaignKey",
-                                    if (finalWinnerCampaign1.type.equals(CampaignTypeEnum.AB.value))
-                                        finalWinnerCampaign1.key
-                                    else
-                                        finalWinnerCampaign1.name + "_" + finalWinnerCampaign1.ruleKey
-                                )
-                                put("groupId", groupId.toString())
-                                put("userId", context.id)
-                                put("algo", "")
-                            }
-                        })
+                    LoggerService.infoLog(
+                        key = "MEG_WINNER_CAMPAIGN",
+                        data = mapOf(
+                            "campaignKey" to megCampaignKey(winnerCampaign),
+                            "groupId" to groupId.toString(),
+                            "userId" to (context.id ?: ""),
+                            "algo" to ""
+                        ),
+                        context = context,
+                        serviceContainer = serviceContainer
+                    )
                 } else if (eligibleCampaigns.size > 1 && megAlgoNumber == Constants.RANDOM_ALGO) {
                     winnerCampaign = normalizeWeightsAndFindWinningCampaign(
                         eligibleCampaigns,
@@ -638,20 +630,17 @@ class MegUtil {
                 )
 
             if (winnerVariation != null) {
-                serviceContainer.getLoggerService()?.log(
-                    LogLevelEnum.INFO,
-                    "MEG_WINNER_CAMPAIGN",
-                    object : HashMap<String?, String?>() {
-                        init {
-                            put(
-                                "campaignKey",
-                                if (winnerVariation.type == CampaignTypeEnum.AB.value) winnerVariation.key else winnerVariation.name + "_" + winnerVariation.ruleKey
-                            )
-                            put("groupId", groupId.toString())
-                            put("userId", context.id)
-                            put("algo", "using random algorithm")
-                        }
-                    })
+                LoggerService.infoLog(
+                    key = "MEG_WINNER_CAMPAIGN",
+                    data = mapOf(
+                        "campaignKey" to megCampaignKey(winnerVariation),
+                        "groupId" to groupId.toString(),
+                        "userId" to (context.id ?: ""),
+                        "algo" to "using random algorithm"
+                    ),
+                    context = context,
+                    serviceContainer = serviceContainer
+                )
 
                 val storageMap: MutableMap<String, Any> = java.util.HashMap()
                 storageMap["featureKey"] = Constants.VWO_META_MEG_KEY + groupId
@@ -791,24 +780,18 @@ class MegUtil {
                 )
             }
 
-            val finalWinnerCampaign = winnerCampaign
-
-
             if (winnerCampaign != null) {
-                serviceContainer.getLoggerService()?.log(
-                    LogLevelEnum.INFO,
-                    "MEG_WINNER_CAMPAIGN",
-                    object : java.util.HashMap<String?, String?>() {
-                        init {
-                            put(
-                                "campaignKey",
-                                if (finalWinnerCampaign!!.type == CampaignTypeEnum.AB.value) finalWinnerCampaign!!.key else finalWinnerCampaign!!.name + "_" + finalWinnerCampaign!!.ruleKey
-                            )
-                            put("groupId", groupId.toString())
-                            put("userId", context.id)
-                            put("algo", "using advanced algorithm")
-                        }
-                    })
+                LoggerService.infoLog(
+                    key = "MEG_WINNER_CAMPAIGN",
+                    data = mapOf(
+                        "campaignKey" to megCampaignKey(winnerCampaign),
+                        "groupId" to groupId.toString(),
+                        "userId" to (context.id ?: ""),
+                        "algo" to "using advanced algorithm"
+                    ),
+                    context = context,
+                    serviceContainer = serviceContainer
+                )
 
                 val storageMap: MutableMap<String, Any> = java.util.HashMap()
                 storageMap["featureKey"] = Constants.VWO_META_MEG_KEY + groupId
@@ -846,6 +829,20 @@ class MegUtil {
         }
 
         return null
+    }
+
+    /**
+     * Stable MEG identity: AB campaigns use [Variation.key], others use name_ruleKey.
+     *
+     * @param campaign MEG candidate; `null` yields an empty or `_`-joined key.
+     * @return AB: [Variation.key]; otherwise `name_ruleKey`.
+     */
+    private fun megCampaignKey(campaign: Variation?): String {
+        return if (campaign?.type == CampaignTypeEnum.AB.value) {
+            campaign.key.orEmpty()
+        } else {
+            "${campaign?.name.orEmpty()}_${campaign?.ruleKey.orEmpty()}"
+        }
     }
 
     /**

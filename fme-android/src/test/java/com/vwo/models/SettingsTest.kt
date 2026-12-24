@@ -57,6 +57,7 @@ class SettingsTest {
         assertFalse(settings.isNB) // isNB is initialized to false
         assertNull(settings.isUsageTracked) // user tracking flag is absent until set by settings response
         assertNull(settings.customAttributeKeys)
+        assertNull(settings.troubleshooting)
     }
 
     @Test

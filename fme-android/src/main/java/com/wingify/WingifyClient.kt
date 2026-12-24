@@ -106,8 +106,10 @@ open class WingifyClient(
                         applied
                     }
                     handleSettingsControlFlags(SettingsControlApplyMode.APPLY)
-                    serviceContainer.getLoggerService()
-                        ?.log(LogLevelEnum.INFO, "CLIENT_INITIALIZED", null)
+                    LoggerService.infoLog(
+                        key = "CLIENT_INITIALIZED",
+                        serviceContainer = serviceContainer
+                    )
                 }
             }
         } catch (exception: Exception) {
@@ -167,10 +169,12 @@ open class WingifyClient(
                 return false
             }
             if (!sc.panicManager.shouldApplySettingsSnapshot(parsed)) {
-                sc.getLoggerService()?.log(
-                    LogLevelEnum.INFO,
-                    "SETTINGS_UPDATE_SKIPPED_STALE",
-                    mapOf("timestamp" to (parsed.lastUpdatedOn ?: parsed.version)?.toString())
+                LoggerService.infoLog(
+                    key = "SETTINGS_UPDATE_SKIPPED_STALE",
+                    data = mapOf(
+                        "timestamp" to ((parsed.lastUpdatedOn ?: parsed.version)?.toString() ?: "")
+                    ),
+                    serviceContainer = sc
                 )
                 return false
             }
@@ -259,11 +263,11 @@ open class WingifyClient(
         context: WingifyUserContext? = null,
     ): Boolean {
         if (!serviceContainer.panicManager.isPanicActive()) return false
-        val placeholders: Map<String?, String?> = mapOf("apiName" to apiName)
-        serviceContainer.getLoggerService()?.log(
-            LogLevelEnum.INFO,
-            "API_BLOCKED_BY_PANIC_MODE",
-            placeholders
+        LoggerService.infoLog(
+            key = "API_BLOCKED_BY_PANIC_MODE",
+            data = mapOf("apiName" to apiName),
+            context = context,
+            serviceContainer = serviceContainer
         )
         if (context != null) {
             NetworkUtil.sendPanicHeartbeat(context, serviceContainer)
@@ -332,21 +336,16 @@ open class WingifyClient(
             return getFlag
         }
         try {
-            serviceContainer.getLoggerService()?.log(
-                LogLevelEnum.DEBUG,
-                "API_CALLED",
-                object : HashMap<String?, String>() {
-                    init {
-                        put("apiName", apiName)
-                    }
-                })
-
             // Panic mode: block before alias/gateway identity work or flag evaluation.
             if (logAndBlockIfPanicActive(apiName, serviceContainer, context)) {
-                serviceContainer.getLoggerService()?.log(
-                    LogLevelEnum.DEBUG,
-                    "PANIC_MODE_ENABLED",
-                    mapOf("userId" to context.id, "featureKey" to (featureKey ?: ""))
+                LoggerService.debugLog(
+                    key = "PANIC_MODE_ENABLED",
+                    data = mapOf(
+                        "userId" to (context.id ?: ""),
+                        "featureKey" to (featureKey ?: "")
+                    ),
+                    context = context,
+                    serviceContainer = serviceContainer
                 )
                 getFlag.setIsEnabled(false)
                 return getFlag
@@ -354,6 +353,16 @@ open class WingifyClient(
 
             // Use effective user ID (either provided userId or generated deviceId)
             val userId = UserIdUtil.getUserId(context, options, serviceContainer)
+            if (!userId.isNullOrEmpty() && context.id != userId) {
+                context.id = userId
+            }
+            // After identity so alias visId matches later logs on this call
+            LoggerService.debugLog(
+                key = "API_CALLED",
+                data = mapOf("apiName" to apiName),
+                context = context,
+                serviceContainer = serviceContainer
+            )
             if (userId.isNullOrEmpty()) {
                 getFlag.setIsEnabled(false)
                 LoggerService.errorLog(
@@ -367,11 +376,6 @@ open class WingifyClient(
                     serviceContainer = serviceContainer
                 )
                 throw IllegalArgumentException("User ID is required")
-            }
-
-            // Update context with effective user ID if it was generated
-            if (context.id != userId) {
-                context.id = userId
             }
             if (featureKey.isNullOrEmpty()) {
                 getFlag.setIsEnabled(false)
@@ -465,17 +469,21 @@ open class WingifyClient(
             return disabledFlags(flagNames, context)
         }
         try {
-            serviceContainer.getLoggerService()?.log(
-                LogLevelEnum.DEBUG,
-                "API_CALLED",
-                mapOf("apiName" to apiName)
-            )
-
             if (logAndBlockIfPanicActive(apiName, serviceContainer, context)) {
                 return disabledFlags(flagNames, context)
             }
 
             val userId = UserIdUtil.getUserId(context, options, serviceContainer)
+            if (!userId.isNullOrEmpty() && context.id != userId) {
+                context.id = userId
+            }
+            // After identity so alias visId matches later logs on this call
+            LoggerService.debugLog(
+                key = "API_CALLED",
+                data = mapOf("apiName" to apiName),
+                context = context,
+                serviceContainer = serviceContainer
+            )
             if (userId.isNullOrEmpty()) {
                 LoggerService.errorLog(
                     key = "API_CONTEXT_INVALID",
@@ -485,10 +493,6 @@ open class WingifyClient(
                     serviceContainer = serviceContainer
                 )
                 throw IllegalArgumentException("User ID is required")
-            }
-
-            if (context.id != userId) {
-                context.id = userId
             }
 
             val procSettings = this.processedSettings
@@ -611,21 +615,21 @@ open class WingifyClient(
             return resultMap
         }
 
-        serviceContainer.getLoggerService()?.log(
-            LogLevelEnum.DEBUG, "API_CALLED", object : HashMap<String?, String?>() {
-                init {
-                    put("apiName", apiName)
-                }
-            })
-
+        // TTS-4341: denied consent must not log or upload API_CALLED for this user.
         if (ConsentGuard.denyUserWork(context, apiName, serviceContainer)) {
             resultMap[eventName] = false
             return resultMap
         }
 
+        LoggerService.debugLog(
+            key = "API_CALLED",
+            data = mapOf("apiName" to apiName),
+            context = context,
+            serviceContainer = serviceContainer
+        )
+
+        val debugData = mutableMapOf<String, Any>("an" to apiName)
         try {
-            val debugData = mutableMapOf("an" to apiName)
-            context?.getUuid(serviceContainer)?.let { debugData["uuid"] = it }
 
             if (!isString(eventName)) {
                 LoggerService.errorLog(
@@ -650,12 +654,11 @@ open class WingifyClient(
 
             // Use effective user ID (either provided userId or generated deviceId)
             val userId = UserIdUtil.getUserId(context, options, serviceContainer)
-            require(!userId.isNullOrEmpty()) { "User ID is required. Please provide a user ID or enable device ID in the user context." }
-
-            // Update context with effective user ID if it was generated
-            if (context != null && context.id != userId) {
+            if (context != null && !userId.isNullOrEmpty() && context.id != userId) {
                 context.id = userId
             }
+            stampDebugUuid(debugData, context, serviceContainer)
+            require(!userId.isNullOrEmpty()) { "User ID is required. Please provide a user ID or enable device ID in the user context." }
 
             val pSettings = this.processedSettings
             if (pSettings == null || !SettingsSchema().isSettingsValid(this.processedSettings)) {
@@ -663,7 +666,7 @@ open class WingifyClient(
                 LoggerService.errorLog(
                     key = "INVALID_SETTINGS_SCHEMA",
                     data = emptyMap(),
-                    debugData = mapOf("an" to apiName),
+                    debugData = debugData,
                     shouldSendToVWO = true,
                     serviceContainer = serviceContainer
                 )
@@ -688,8 +691,6 @@ open class WingifyClient(
 
             val sc = createServiceContainer()
 
-            val debugData = mutableMapOf("an" to apiName)
-            context?.getUuid(serviceContainer = sc)?.let { debugData["uuid"] = it }
             LoggerService.errorLog(
                 key = "EXECUTION_FAILED",
                 data = mapOf(
@@ -746,12 +747,18 @@ open class WingifyClient(
             return
         }
 
-        serviceContainer.getLoggerService()
-            ?.log(LogLevelEnum.DEBUG, "API_CALLED", mapOf("apiName" to apiName))
-
+        // TTS-4341: denied consent must not log or upload API_CALLED for this user.
         if (ConsentGuard.denyUserWork(context, apiName, serviceContainer)) {
             return
         }
+
+        LoggerService.debugLog(
+            key = "API_CALLED",
+            data = mapOf("apiName" to apiName),
+            context = context,
+            serviceContainer = serviceContainer
+        )
+        val debugData = mutableMapOf<String, Any>("an" to apiName)
         try {
 
             if (logAndBlockIfPanicActive(apiName, serviceContainer, context)) {
@@ -768,10 +775,7 @@ open class WingifyClient(
                         "key" to "attributes",
                         "expectedFormat" to "a Map with String keys and String, Number or Boolean value types"
                     ),
-                    debugData = mapOf(
-                        "an" to apiName,
-                        "uuid" to context.getUuid(serviceContainer)
-                    ),
+                    debugData = debugData,
                     shouldSendToVWO = true,
                     serviceContainer = serviceContainer
                 )
@@ -781,17 +785,16 @@ open class WingifyClient(
 
             // Use effective user ID (either provided userId or generated deviceId)
             val userId = UserIdUtil.getUserId(context, options, serviceContainer)
-            require(!userId.isNullOrEmpty()) { "User ID is required. Please provide a user ID or enable device ID in the user context." }
-
-            // Update context with effective user ID if it was generated
-            if (context.id != userId) {
+            if (!userId.isNullOrEmpty() && context.id != userId) {
                 context.id = userId
             }
+            stampDebugUuid(debugData, context, serviceContainer)
+            require(!userId.isNullOrEmpty()) { "User ID is required. Please provide a user ID or enable device ID in the user context." }
 
             if (this.processedSettings == null || !SettingsSchema().isSettingsValid(this.processedSettings)) {
                 LoggerService.errorLog(
                     key = "INVALID_SETTINGS_SCHEMA", emptyMap(),
-                    debugData = mapOf("an" to apiName, "uuid" to context.getUuid(serviceContainer)),
+                    debugData = debugData,
                     shouldSendToVWO = true,
                     serviceContainer = serviceContainer
                 )
@@ -804,16 +807,38 @@ open class WingifyClient(
             LoggerService.errorLog(
                 key = "EXECUTION_FAILED",
                 data = mapOf("apiName" to apiName, Constants.ERR to exception.toString()),
-                debugData = mapOf(
-                    "an" to apiName,
-                    "uuid" to context.getUuid(serviceContainer = sc2)
-                ),
+                debugData = debugData,
                 shouldSendToVWO = true,
                 serviceContainer = sc2
             )
         }
     }
 
+    /**
+     * Stamps the context uuid onto debug metadata so troubleshooting uploads can be attributed.
+     *
+     * @param debugData Mutable debug metadata to stamp.
+     * @param context User whose uuid is hashed; skipped when id is blank.
+     * @param serviceContainer Account context used to compute the uuid.
+     */
+    private fun stampDebugUuid(
+        debugData: MutableMap<String, Any>,
+        context: WingifyUserContext?,
+        serviceContainer: ServiceContainer,
+    ) {
+        context?.takeIf { !it.id.isNullOrEmpty() }?.let {
+            debugData["uuid"] = it.getUuid(serviceContainer)
+        }
+    }
+
+    /**
+     * Rejects attribute values that are not String, Number, or Boolean.
+     *
+     * @param attributes Attribute map to validate in place.
+     * @param apiName API name used in the invalid-type error log.
+     * @param serviceContainer Logger for the invalid-type error.
+     * @throws IllegalArgumentException when a value is not String, Number, or Boolean.
+     */
     private fun removedUnsupportedValues(
         attributes: MutableMap<String, Any>,
         apiName: String,
@@ -840,8 +865,8 @@ open class WingifyClient(
     /**
      * Maps [aliasId] to the user in [context].
      *
-     * No-op when [WingifyUserContext.hasConsented] is false, aliasing is disabled, or the
-     * gateway is not configured.
+     * No-op when [WingifyUserContext.hasConsented] is false, aliasing is disabled, panic
+     * mode is blocking, or the gateway is not configured.
      *
      * @param context User context containing the user ID.
      * @param aliasId Alias identifier to associate with the user.

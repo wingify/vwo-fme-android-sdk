@@ -22,7 +22,6 @@ import com.wingify.models.Campaign
 import com.wingify.models.Variation
 import com.wingify.models.user.WingifyUserContext
 import com.wingify.packages.decision_maker.DecisionMaker
-import com.vwo.packages.logger.enums.LogLevelEnum
 import com.wingify.utils.BucketingIdResolver
 import com.wingify.utils.EventsUtils
 
@@ -85,14 +84,15 @@ class CampaignDecisionService(val serviceContainer: ServiceContainer) {
         // Format userId for logging - shows seed if custom bucketing is used
         val logUserId = BucketingIdResolver.formatUserIdForLogging(userId, bucketingId)
 
-        serviceContainer.getLoggerService()?.log(
-            LogLevelEnum.INFO,
-            "USER_PART_OF_CAMPAIGN",
-            mapOf(
+        LoggerService.infoLog(
+            key = "USER_PART_OF_CAMPAIGN",
+            data = mapOf(
                 "userId" to logUserId,
-                "campaignKey" to campaign.ruleKey,
+                "campaignKey" to (campaign.ruleKey ?: ""),
                 "notPart" to if (isUserPart) "" else "not"
-            )
+            ),
+            context = context,
+            serviceContainer = serviceContainer
         )
         return isUserPart
     }
@@ -168,16 +168,17 @@ class CampaignDecisionService(val serviceContainer: ServiceContainer) {
         // Format userId for logging - shows seed if custom bucketing is used
         val logUserId = BucketingIdResolver.formatUserIdForLogging(userId, bucketingId)
 
-        serviceContainer.getLoggerService()?.log(
-            LogLevelEnum.DEBUG,
-            "USER_BUCKET_TO_VARIATION",
-            mapOf(
+        LoggerService.debugLog(
+            key = "USER_BUCKET_TO_VARIATION",
+            data = mapOf(
                 "userId" to logUserId,
-                "campaignKey" to campaign.ruleKey,
+                "campaignKey" to (campaign.ruleKey ?: ""),
                 "percentTraffic" to percentTraffic.toString(),
                 "bucketValue" to bucketValue.toString(),
                 "hashValue" to hashValue.toString()
-            )
+            ),
+            context = context,
+            serviceContainer = serviceContainer
         )
 
         return getVariation(campaign.variations!!, bucketValue)
@@ -213,42 +214,47 @@ class CampaignDecisionService(val serviceContainer: ServiceContainer) {
                     emptyMap()
                 }
         }
+        val campaignKey = if (campaign.type == CampaignTypeEnum.AB.value) {
+            campaign.key ?: ""
+        } else {
+            "${campaign.name.orEmpty()}_${campaign.ruleKey.orEmpty()}"
+        }
         if (segments.isEmpty()) {
-            serviceContainer.getLoggerService()?.log(
-                LogLevelEnum.INFO,
-                "SEGMENTATION_SKIP",
-                mapOf(
-                    "userId" to context.id,
-                    "campaignKey" to if (campaign.type.equals(CampaignTypeEnum.AB.value))
-                        campaign.key
-                    else
-                        campaign.name + "_" + campaign.ruleKey,
-                )
+            LoggerService.infoLog(
+                key = "SEGMENTATION_SKIP",
+                data = mapOf(
+                    "userId" to (context.id ?: ""),
+                    "campaignKey" to campaignKey,
+                ),
+                context = context,
+                serviceContainer = serviceContainer
             )
             return true
         } else {
 
             val preSegmentationResult = getPreSegmentationResult(campaign, context, segments)
-            serviceContainer.getLoggerService()?.log(
-                LogLevelEnum.INFO,
-                "SEGMENTATION_STATUS",
-                object : HashMap<String?, String?>() {
-                    init {
-                        put("userId", context.id)
-                        put(
-                            "campaignKey",
-                            if (campaign.type.equals(CampaignTypeEnum.AB.value))
-                                campaign.key
-                            else
-                                campaign.name + "_" + campaign.ruleKey
-                        )
-                        put("status", if (preSegmentationResult) "passed" else "failed")
-                    }
-                })
+            LoggerService.infoLog(
+                key = "SEGMENTATION_STATUS",
+                data = mapOf(
+                    "userId" to (context.id ?: ""),
+                    "campaignKey" to campaignKey,
+                    "status" to if (preSegmentationResult) "passed" else "failed"
+                ),
+                context = context,
+                serviceContainer = serviceContainer
+            )
             return preSegmentationResult
         }
     }
 
+    /**
+     * Evaluates campaign pre-segmentation, using the events DSL when the campaign requires it.
+     *
+     * @param campaign Rule whose `isEventsDsl` selects the evaluator.
+     * @param context User whose custom variables or events are tested.
+     * @param segments Pre-segmentation DSL.
+     * @return `true` when the user passes pre-segmentation.
+     */
     private fun getPreSegmentationResult(
         campaign: Campaign,
         context: WingifyUserContext,

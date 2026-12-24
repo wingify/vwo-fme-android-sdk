@@ -22,8 +22,8 @@ import com.wingify.models.Feature
 import com.wingify.models.Rule
 import com.wingify.models.Settings
 import com.wingify.models.Variation
-import com.vwo.packages.logger.enums.LogLevelEnum
 import com.wingify.ServiceContainer
+import com.wingify.services.LoggerService
 import java.util.Objects
 import kotlin.math.ceil
 import kotlin.math.min
@@ -52,18 +52,17 @@ object CampaignUtil {
                 // Assign range values to the variation and update the current allocation
                 val stepFactor = assignRangeValues(variation, currentAllocation)
                 currentAllocation += stepFactor
-                serviceContainer?.getLoggerService()?.log(
-                    LogLevelEnum.INFO,
-                    "VARIATION_RANGE_ALLOCATION",
-                    object : HashMap<String?, String?>() {
-                        init {
-                            put("campaignKey", campaign.key)
-                            put("variationKey", variation.name)
-                            put("variationWeight", variation.weight.toString())
-                            put("startRange", variation.startRangeVariation.toString())
-                            put("endRange", variation.endRangeVariation.toString())
-                        }
-                    })
+                LoggerService.infoLog(
+                    key = "VARIATION_RANGE_ALLOCATION",
+                    data = mapOf(
+                        "campaignKey" to (campaign.key ?: ""),
+                        "variationKey" to (variation.name ?: ""),
+                        "variationWeight" to variation.weight.toString(),
+                        "startRange" to variation.startRangeVariation.toString(),
+                        "endRange" to variation.endRangeVariation.toString()
+                    ),
+                    serviceContainer = serviceContainer
+                )
             }
         }
     }
@@ -373,18 +372,17 @@ object CampaignUtil {
             val endRange = (variation.weight * 100).toInt()
             variation.startRangeVariation = 1
             variation.endRangeVariation = endRange
-            serviceContainer?.getLoggerService()?.log(
-                LogLevelEnum.INFO,
-                "VARIATION_RANGE_ALLOCATION",
-                object : HashMap<String?, String?>() {
-                    init {
-                        put("campaignKey", campaign.key)
-                        put("variationKey", variation.name)
-                        put("variationWeight", variation.weight.toString())
-                        put("startRange", variation.startRangeVariation.toString())
-                        put("endRange", variation.endRangeVariation.toString())
-                    }
-                })
+            LoggerService.infoLog(
+                key = "VARIATION_RANGE_ALLOCATION",
+                data = mapOf(
+                    "campaignKey" to (campaign.key ?: ""),
+                    "variationKey" to (variation.name ?: ""),
+                    "variationWeight" to variation.weight.toString(),
+                    "startRange" to variation.startRangeVariation.toString(),
+                    "endRange" to variation.endRangeVariation.toString()
+                ),
+                serviceContainer = serviceContainer
+            )
         }
     }
 

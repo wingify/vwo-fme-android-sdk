@@ -44,7 +44,45 @@ interface ILogManager {
 
     fun addTransports(transports: List<Map<String, Any>>)
 
+    /**
+     * Emits an error; [shouldSendToVWO] controls whether it is also uploaded.
+     *
+     * @param key Template key for the message.
+     * @param data Substitutions for the template; `null` if none.
+     * @param debugData Extra fields uploaded with the event; `null` if none.
+     * @param shouldSendToVWO `true` to attempt upload.
+     */
     fun errorLog(
+        key: String,
+        data: Map<String, Any>?,
+        debugData: Map<String, Any>?,
+        shouldSendToVWO: Boolean,
+    )
+
+    /**
+     * Emits a debug log; upload is decided by the implementation's troubleshooting gate.
+     *
+     * @param key Template key for the message.
+     * @param data Substitutions for the template; `null` if none.
+     * @param debugData Extra fields uploaded with the event; `null` if none.
+     * @param shouldSendToVWO `true` to attempt upload; the gate may still skip it.
+     */
+    fun debugLog(
+        key: String,
+        data: Map<String, Any>?,
+        debugData: Map<String, Any>?,
+        shouldSendToVWO: Boolean,
+    )
+
+    /**
+     * Emits an info log; upload is decided by the implementation's troubleshooting gate.
+     *
+     * @param key Template key for the message.
+     * @param data Substitutions for the template; `null` if none.
+     * @param debugData Extra fields uploaded with the event; `null` if none.
+     * @param shouldSendToVWO `true` to attempt upload; the gate may still skip it.
+     */
+    fun infoLog(
         key: String,
         data: Map<String, Any>?,
         debugData: Map<String, Any>?,

@@ -280,12 +280,15 @@ object GetFlagAPI {
                     }
 
                 if (isInHoldout && localHidAlsoValidOnServerForThisFeature.isNotEmpty()) {
-                    serviceContainer.getLoggerService()?.log(
-                        LogLevelEnum.INFO, "STORED_HOLDOUT_DECISION_FOUND", mapOf(
-                            Constants.USER_ID to context.id,
+                    LoggerService.infoLog(
+                        key = "STORED_HOLDOUT_DECISION_FOUND",
+                        data = mapOf(
+                            Constants.USER_ID to (context.id ?: ""),
                             "featureKey" to featureKey,
                             "holdoutId" to localHidAlsoValidOnServerForThisFeature.toString()
-                        )
+                        ),
+                        context = context,
+                        serviceContainer = serviceContainer
                     )
 
                     var holdoutImpressions = ImpressionPayload()
@@ -294,13 +297,14 @@ object GetFlagAPI {
                     if (feature != null) {
                         if (storedData.variationShownSent == false) {
                             suppressAutoSendDueToPendingExpose = true
-                            serviceContainer.getLoggerService()?.log(
-                                LogLevelEnum.INFO,
-                                "CACHED_AWAITING_EXPOSE",
-                                mapOf(
-                                    Constants.USER_ID to context.id,
+                            LoggerService.infoLog(
+                                key = "CACHED_AWAITING_EXPOSE",
+                                data = mapOf(
+                                    Constants.USER_ID to (context.id ?: ""),
                                     "featureKey" to featureKey,
                                 ),
+                                context = context,
+                                serviceContainer = serviceContainer
                             )
                         }
 
@@ -400,17 +404,17 @@ object GetFlagAPI {
                         )
                         // If variation is found in settings, return the variation
                         if (variation != null) {
-                            serviceContainer.getLoggerService()?.log(
-                                LogLevelEnum.INFO,
-                                "STORED_VARIATION_FOUND",
-                                object : HashMap<String?, String?>() {
-                                    init {
-                                        put(Constants.VARIATION_KEY, variation.name)
-                                        put(Constants.USER_ID, context.id)
-                                        put(Constants.KEY_EXPERIMENT_TYPE, "experiment")
-                                        put(Constants.KEY_EXPERIMENT_KEY, storedData.experimentKey)
-                                    }
-                                })
+                            LoggerService.infoLog(
+                                key = "STORED_VARIATION_FOUND",
+                                data = mapOf(
+                                    Constants.VARIATION_KEY to (variation.name ?: ""),
+                                    Constants.USER_ID to (context.id ?: ""),
+                                    Constants.KEY_EXPERIMENT_TYPE to "experiment",
+                                    Constants.KEY_EXPERIMENT_KEY to (storedData.experimentKey ?: "")
+                                ),
+                                context = context,
+                                serviceContainer = serviceContainer
+                            )
 
                             getFlag.setIsEnabled(true)
                             decision[Constants.KEY_DECISION_IS_USER_PART_OF_CAMPAIGN] = true
@@ -448,13 +452,14 @@ object GetFlagAPI {
                             val awaitingExpose = storedData.variationShownSent == false
                             if (awaitingExpose) {
                                 suppressAutoSendDueToPendingExpose = true
-                                serviceContainer.getLoggerService()?.log(
-                                    LogLevelEnum.INFO,
-                                    "CACHED_AWAITING_EXPOSE",
-                                    mapOf(
-                                        Constants.USER_ID to context.id,
+                                LoggerService.infoLog(
+                                    key = "CACHED_AWAITING_EXPOSE",
+                                    data = mapOf(
+                                        Constants.USER_ID to (context.id ?: ""),
                                         "featureKey" to featureKey,
                                     ),
+                                    context = context,
+                                    serviceContainer = serviceContainer
                                 )
                                 // Still discover new holdouts, but never auto-send while awaiting expose.
                                 sendNotInHoldoutForNewlyAddedHoldouts(
@@ -504,23 +509,23 @@ object GetFlagAPI {
                     // If variation is found in settings, evaluate experiment rules
                     if (variation != null) {
                         logsToBeShownAfterHoldoutLogs.add {
-                            serviceContainer.getLoggerService()?.log(
-                                level = LogLevelEnum.INFO,
+                            LoggerService.infoLog(
                                 key = "STORED_VARIATION_FOUND",
-                                map = mapOf(
-                                    Constants.VARIATION_KEY to variation.name,
-                                    Constants.USER_ID to context.id,
+                                data = mapOf(
+                                    Constants.VARIATION_KEY to (variation.name ?: ""),
+                                    Constants.USER_ID to (context.id ?: ""),
                                     Constants.KEY_EXPERIMENT_TYPE to "rollout",
-                                    Constants.KEY_EXPERIMENT_KEY to storedData.rolloutKey,
-                                )
+                                    Constants.KEY_EXPERIMENT_KEY to (storedData.rolloutKey ?: ""),
+                                ),
+                                context = context,
+                                serviceContainer = serviceContainer
                             )
 
-                            serviceContainer.getLoggerService()?.log(
-                                level = LogLevelEnum.DEBUG,
+                            LoggerService.debugLog(
                                 key = "EXPERIMENTS_EVALUATION_WHEN_ROLLOUT_PASSED",
-                                map = mapOf(
-                                    Constants.USER_ID to context.id
-                                )
+                                data = mapOf(Constants.USER_ID to (context.id ?: "")),
+                                context = context,
+                                serviceContainer = serviceContainer
                             )
                         }
 
@@ -553,13 +558,14 @@ object GetFlagAPI {
 
                         if (storedData.variationShownSent == false) {
                             suppressAutoSendDueToPendingExpose = true
-                            serviceContainer.getLoggerService()?.log(
-                                LogLevelEnum.INFO,
-                                "CACHED_AWAITING_EXPOSE",
-                                mapOf(
-                                    Constants.USER_ID to context.id,
+                            LoggerService.infoLog(
+                                key = "CACHED_AWAITING_EXPOSE",
+                                data = mapOf(
+                                    Constants.USER_ID to (context.id ?: ""),
                                     "featureKey" to featureKey,
                                 ),
+                                context = context,
+                                serviceContainer = serviceContainer
                             )
                         }
                     }
@@ -641,13 +647,16 @@ object GetFlagAPI {
 
                     decision["holdoutIDs"] = qualifiedHoldoutIds
 
-                    serviceContainer.getLoggerService()?.log(
-                        LogLevelEnum.INFO, "USER_IN_HOLDOUT_GROUP", mutableMapOf(
+                    LoggerService.infoLog(
+                        key = "USER_IN_HOLDOUT_GROUP",
+                        data = mapOf(
                             Constants.USER_ID to "${context.id}",
                             "featureId" to "${feature.id}",
                             "featureKey" to featureKey,
                             "holdoutGroupName" to qualifiedHoldoutNames
-                        )
+                        ),
+                        context = context,
+                        serviceContainer = serviceContainer
                     )
 
                     val holdoutStorageMap = mutableMapOf<String, Any>()
@@ -679,15 +688,18 @@ object GetFlagAPI {
                     getFlag.setIsEnabled(false)
                     getFlag.setVariables(emptyList())
 
-                    serviceContainer.getLoggerService()?.log(
-                        LogLevelEnum.INFO, "USER_EXCLUDED_DUE_TO_HOLDOUT", mapOf(
+                    LoggerService.infoLog(
+                        key = "USER_EXCLUDED_DUE_TO_HOLDOUT",
+                        data = mapOf(
                             Constants.USER_ID to "${context.id}",
                             "featureKey" to featureKey,
                             "holdoutId" to qualifiedHoldoutIds.joinToString(
                                 prefix = "[",
                                 postfix = "]",
                                 transform = { "$it" })
-                        )
+                        ),
+                        context = context,
+                        serviceContainer = serviceContainer
                     )
 
                     decision["isEnabled"] = false
@@ -708,10 +720,14 @@ object GetFlagAPI {
 
                     return@withFlagLocksForEvaluation returnWithUserTrackingGate(variationShownEnqueued)
                 } else {
-                    serviceContainer.getLoggerService()?.log(
-                        LogLevelEnum.INFO, "USER_NOT_EXCLUDED_DUE_TO_HOLDOUT", mapOf(
-                            Constants.USER_ID to "${context.id}", "featureKey" to featureKey
-                        )
+                    LoggerService.infoLog(
+                        key = "USER_NOT_EXCLUDED_DUE_TO_HOLDOUT",
+                        data = mapOf(
+                            Constants.USER_ID to "${context.id}",
+                            "featureKey" to featureKey
+                        ),
+                        context = context,
+                        serviceContainer = serviceContainer
                     )
                 }
             }
@@ -805,8 +821,10 @@ object GetFlagAPI {
                 }
             } else {
                 if (rollOutRules.isEmpty()) {
-                    serviceContainer.getLoggerService()?.log(
-                        LogLevelEnum.DEBUG, "EXPERIMENTS_EVALUATION_WHEN_NO_ROLLOUT_PRESENT", null
+                    LoggerService.debugLog(
+                        key = "EXPERIMENTS_EVALUATION_WHEN_NO_ROLLOUT_PRESENT",
+                        context = context,
+                        serviceContainer = serviceContainer
                     )
                 }
                 shouldCheckForExperimentsRules = true
@@ -992,12 +1010,15 @@ object GetFlagAPI {
             if (feature.impactCampaign.campaignId != null && feature.impactCampaign.campaignId.toString()
                     .isNotEmpty()
             ) {
-                serviceContainer.getLoggerService()?.log(
-                    LogLevelEnum.INFO, "IMPACT_ANALYSIS", mapOf(
-                        Constants.USER_ID to context.id,
+                LoggerService.infoLog(
+                    key = "IMPACT_ANALYSIS",
+                    data = mapOf(
+                        Constants.USER_ID to (context.id ?: ""),
                         "featureKey" to featureKey,
                         "status" to if (getFlag.isEnabled()) "enabled" else "disabled"
-                    )
+                    ),
+                    context = context,
+                    serviceContainer = serviceContainer
                 )
                 feature.impactCampaign.campaignId?.let {
                     impressionPayload.add(

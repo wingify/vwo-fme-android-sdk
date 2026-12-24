@@ -29,7 +29,6 @@ import com.wingify.models.impression.ImpressionPayload
 import com.wingify.models.user.WingifyUserContext
 import com.wingify.packages.decision_maker.DecisionMaker
 import com.vwo.packages.logger.enums.LogLevelEnum
-
 /**
  * Service for evaluating holdout group targeting and bucketing logic.
  *
@@ -82,22 +81,26 @@ class HoldoutGroupService(
         val alreadyEvaluatedHoldoutIds = (inHoldout + notInHoldout)
 
         if (inHoldout.isNotEmpty()) {
-            serviceContainer?.getLoggerService()?.log(
-                LogLevelEnum.DEBUG,
-                "HOLDOUT_GROUP_FOUND_IN_STORAGE",
-                mapOf(
+            LoggerService.debugLog(
+                key = "HOLDOUT_GROUP_FOUND_IN_STORAGE",
+                data = mapOf(
                     "userId" to "${context.id}",
                     "holdoutName" to inHoldout.toString(),
                     "featureKey" to "${feature.key}"
-                )
+                ),
+                context = context,
+                serviceContainer = serviceContainer
             )
         }
 
         // If no holdout groups exist, user is not in holdout
         val holdoutGroups = settings.holdoutGroups
         if (holdoutGroups.isNullOrEmpty()) {
-            serviceContainer?.getLoggerService()
-                ?.log(LogLevelEnum.DEBUG, "HOLDOUT_NOT_CONFIGURED", mapOf())
+            LoggerService.debugLog(
+                key = "HOLDOUT_NOT_CONFIGURED",
+                context = context,
+                serviceContainer = serviceContainer
+            )
             return Pair(emptyList(), ImpressionPayload())
         }
 
@@ -114,13 +117,14 @@ class HoldoutGroupService(
 
             if (alreadyEvaluatedHoldoutIds.contains(holdoutGroup.id)) {
                 // holdout was already evaluated for this {user + feature} and persisted in storage
-                serviceContainer?.getLoggerService()?.log(
-                    level = LogLevelEnum.DEBUG,
+                LoggerService.debugLog(
                     key = "HOLDOUT_SKIP_EVALUATION",
-                    map = mapOf(
+                    data = mapOf(
                         "holdoutName" to "${holdoutGroup.name}",
                         "reason" to "user ${context.id} was already evaluated for feature with id: $featureId; SKIP decision making altogether.",
-                    )
+                    ),
+                    context = context,
+                    serviceContainer = serviceContainer
                 )
                 continue
             }
@@ -134,13 +138,14 @@ class HoldoutGroupService(
             val currentHoldoutId = holdoutGroup.id
             val cachedHoldoutResult = if (currentHoldoutId != null) holdoutDecisions?.get(currentHoldoutId) else null
             if (currentHoldoutId != null && holdoutDecisions != null && cachedHoldoutResult != null) {
-                serviceContainer?.getLoggerService()?.log(
-                    level = LogLevelEnum.DEBUG,
+                LoggerService.debugLog(
                     key = "HOLDOUT_SKIP_EVALUATION",
-                    map = mapOf(
+                    data = mapOf(
                         "holdoutName" to "${holdoutGroup.name}",
                         "reason" to "user ${context.id} was already evaluated for holdout in this MEG cycle (in-memory cache); cached result: $cachedHoldoutResult.",
-                    )
+                    ),
+                    context = context,
+                    serviceContainer = serviceContainer
                 )
                 if (cachedHoldoutResult == true) {
                     // User was determined to be IN this holdout during the current cycle; reuse result
@@ -153,21 +158,23 @@ class HoldoutGroupService(
             // Evaluate segmentation targeting
             val passesSegmentation = evaluateHoldoutSegmentation(holdoutGroup, context)
             if (!passesSegmentation) {
-                serviceContainer?.getLoggerService()?.log(
-                    LogLevelEnum.DEBUG,
-                    "HOLDOUT_SEGMENTATION_FAIL",
-                    mutableMapOf(
+                LoggerService.debugLog(
+                    key = "HOLDOUT_SEGMENTATION_FAIL",
+                    data = mapOf(
                         "userId" to "${context.id}",
                         "holdoutGroupName" to "${holdoutGroup.name}"
-                    )
+                    ),
+                    context = context,
+                    serviceContainer = serviceContainer
                 )
-                serviceContainer?.getLoggerService()?.log(
-                    LogLevelEnum.INFO,
-                    "SEGMENTATION_FAILED_HOLDOUT",
-                    mapOf(
+                LoggerService.infoLog(
+                    key = "SEGMENTATION_FAILED_HOLDOUT",
+                    data = mapOf(
                         "holdoutId" to "${holdoutGroup.id}",
                         "userId" to "${context.id}"
-                    )
+                    ),
+                    context = context,
+                    serviceContainer = serviceContainer
                 )
                 holdoutGroup.id?.let { holdoutId ->
                     impressions.add(
@@ -180,13 +187,14 @@ class HoldoutGroupService(
                 continue
             }
 
-            serviceContainer?.getLoggerService()?.log(
-                LogLevelEnum.INFO,
-                "SEGMENTATION_PASSED_HOLDOUT",
-                mapOf(
+            LoggerService.infoLog(
+                key = "SEGMENTATION_PASSED_HOLDOUT",
+                data = mapOf(
                     "holdoutId" to "${holdoutGroup.id}",
                     "userId" to "${context.id}"
-                )
+                ),
+                context = context,
+                serviceContainer = serviceContainer
             )
 
             // Evaluate traffic percentage bucketing
@@ -194,18 +202,22 @@ class HoldoutGroupService(
                 holdoutGroup = holdoutGroup,
                 userId = context.id,
                 accountId = settings.accountId,
-                featureId = featureId
+                featureId = featureId,
+                context = context,
             )
 
             if (shouldExcludeUser) {
 
-                serviceContainer?.getLoggerService()?.log(
-                    LogLevelEnum.INFO, "USER_IN_HOLDOUT_GROUP", mapOf(
+                LoggerService.infoLog(
+                    key = "USER_IN_HOLDOUT_GROUP",
+                    data = mapOf(
                         "userId" to "${context.id}",
                         "featureId" to "$featureId",
                         "holdoutGroupName" to "${holdoutGroup.name}",
                         "featureKey" to "$featureId"
-                    )
+                    ),
+                    context = context,
+                    serviceContainer = serviceContainer
                 )
 
                 qualifiedHoldoutGroups.add(holdoutGroup)
@@ -234,6 +246,14 @@ class HoldoutGroupService(
         return Pair(qualifiedHoldoutGroups, impressions)
     }
 
+    /**
+     * Loads this feature's stored decision for [context], or empty [Storage] when none exists.
+     *
+     * @param feature Feature whose stored decision is loaded.
+     * @param context User whose storage key is used.
+     * @param storageService Persistence backend.
+     * @return Stored decision, or empty [Storage] when none exists.
+     */
     private fun getLocalStorageDataForThisFeature(
         feature: Feature,
         context: WingifyUserContext,
@@ -298,13 +318,14 @@ class HoldoutGroupService(
 
         // If no segments, user passes (holdout applies to all users after bucketing)
         if (segments.isNullOrEmpty()) {
-            serviceContainer?.getLoggerService()?.log(
-                LogLevelEnum.INFO,
-                "HOLDOUT_SEGMENTATION_SKIP",
-                mapOf(
+            LoggerService.infoLog(
+                key = "HOLDOUT_SEGMENTATION_SKIP",
+                data = mapOf(
                     "holdoutId" to "${holdoutGroup.id}",
                     "userId" to "${context.id}"
-                )
+                ),
+                context = context,
+                serviceContainer = serviceContainer
             )
             return true
         }
@@ -335,6 +356,7 @@ class HoldoutGroupService(
         userId: String?,
         accountId: Int?,
         featureId: Int?,
+        context: WingifyUserContext,
     ): Boolean {
         if (userId == null || holdoutGroup.id == null || holdoutGroup.trafficPercent == null || accountId == null) {
             return false
@@ -348,26 +370,28 @@ class HoldoutGroupService(
         val isInHoldout = bucketValue != 0 && bucketValue <= trafficAllocation
 
         if (isInHoldout) {
-            serviceContainer?.getLoggerService()?.log(
-                LogLevelEnum.INFO,
-                "HOLDOUT_SHOULD_EXCLUDE_USER",
-                mapOf(
+            LoggerService.infoLog(
+                key = "HOLDOUT_SHOULD_EXCLUDE_USER",
+                data = mapOf(
                     "userId" to userId,
                     "bucketValue" to "$bucketValue",
                     "holdoutGroupName" to "${holdoutGroup.name}",
                     "featureId" to "$featureId",
                     "percentTraffic" to "$trafficAllocation",
                     "isInHoldout" to "$isInHoldout",
-                )
+                ),
+                context = context,
+                serviceContainer = serviceContainer
             )
         } else {
-            serviceContainer?.getLoggerService()?.log(
-                LogLevelEnum.DEBUG,
-                "HOLDOUT_SHOULD_NOT_EXCLUDE_USER",
-                mapOf(
-                    "userId" to userId,
+            LoggerService.debugLog(
+                key = "HOLDOUT_SHOULD_NOT_EXCLUDE_USER",
+                data = mapOf(
+                    "userId" to (userId ?: ""),
                     "holdoutGroupName" to "${holdoutGroup.name}",
-                )
+                ),
+                context = context,
+                serviceContainer = serviceContainer
             )
         }
 

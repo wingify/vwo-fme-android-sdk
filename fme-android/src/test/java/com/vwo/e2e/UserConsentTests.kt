@@ -178,7 +178,7 @@ class UserConsentTests {
 
         assertEquals(false, result["custom1"])
         assertTrue(logs.any { it.contains("Skipping trackEvent") })
-        assertTrue(logs.any { it.contains("API called: trackEvent") })
+        assertFalse(logs.any { it.contains("API called: trackEvent") })
     }
 
     @Test
@@ -192,7 +192,7 @@ class UserConsentTests {
         vwo.setAttribute(mapOf("plan" to "premium"), context)
 
         assertTrue(logs.any { it.contains("Skipping setAttribute") })
-        assertTrue(logs.any { it.contains("API called: setAttribute") })
+        assertFalse(logs.any { it.contains("API called: setAttribute") })
     }
 
     @Test
