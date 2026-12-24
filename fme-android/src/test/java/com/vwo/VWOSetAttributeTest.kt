@@ -44,7 +44,7 @@ class VWOSetAttributeTest {
         try {
             val stateField = VWO::class.java.getDeclaredField("state")
             stateField.isAccessible = true
-            stateField.set(null, SDKState.NOT_INITIALIZED)
+            stateField.set(null, SDKState.SDK_NOT_INITIALIZED)
         } catch (_: Exception) {
         }
     }

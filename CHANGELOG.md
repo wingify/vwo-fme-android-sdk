@@ -5,6 +5,36 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.105.0] - 2026-12-24
+
+### Added
+
+- Added support for **custom attributes** on user context for pre-segmentation and automatic post-segmentation.
+- Settings may include an account-level `customAttributes` allow-list; context keys are validated against it.
+- Segment DSL supports the `custom_attribute` operator (same operand operators as `custom_variable`).
+- When a leaf contains both `custom_variable` and `custom_attribute`, both are evaluated (AND).
+- Validated custom attributes are automatically attached to `vwo_variationShown` visitor props for post-segmentation.
+- Added `sdkStateListener` to `WingifyInitOptions`, delivering `SDKState` transitions during initialization: `SDK_INITIALIZING`, then `SDK_INITIALIZED` on success or `SDK_INIT_FAILED` on failure, each fired before the matching `init` success/failure callback. A listener that throws is logged and never fails the init. A successful init whose first settings carry panic reports `SDK_TURNED_OFF`, and a later panic latch/clear moves the state between `SDK_TURNED_OFF` and `SDK_INITIALIZED`.
+- Added `SDK_INIT_FAILED` and `SDK_TURNED_OFF` to `SDKState`. A failed first init now reports `SDK_INIT_FAILED` instead of `SDK_NOT_INITIALIZED`, so a failed account is distinguishable from one that never started, and panic is reported as a state instead of a separate boolean. A settings fetch or schema failure during polling never moves the state back to `SDK_INIT_FAILED`, and a failed first init no longer starts polling.
+
+```kotlin
+val userContext = VWOUserContext()
+userContext.id = "user_123"
+userContext.customVariables = mutableMapOf("cus_variable_name" to "cus_variable_value")
+userContext.customAttributes = mutableMapOf("cus_attr_name" to "cus_attribute_value")
+```
+
+### Changed
+
+- Renamed the existing `SDKState` values to the `SDK_` prefix so every value follows one convention that matches the lifecycle status names used by the other VWO FME SDKs: `NOT_INITIALIZED` → `SDK_NOT_INITIALIZED`, `INITIALIZING` → `SDK_INITIALIZING`, `INITIALIZED` → `SDK_INITIALIZED`. These values were not reachable from any public API before this release, so no released integration is affected; callers comparing by name must update the names. Compare states by name, not `ordinal`.
+- Added `getState()` to read the current `SDKState` on demand, both as a static `Wingify.getState(accountId, sdkKey)` that works while initialization is still in flight and as an instance `wingifyClient.getState()`. Both are safe to call from any thread.
+- Added the same APIs under the legacy `com.vwo` package: `VWO.getState(accountId, sdkKey)` and `vwoClient.getState()`. Both are deprecated aliases that delegate to `Wingify`.
+
+### Fixed
+
+- `/check-attribute` GET no longer fails when the gateway returns `application/json` instead of `application/javascript`.
+- A failed settings fetch now falls back to the last stored settings snapshot even when `cachedSettingsExpiryTime` is `0` (the default) or the snapshot has expired, so a device starting offline initializes successfully instead of failing with `SDK_INIT_FAILED`. Previously the fallback was gated on `cachedSettingsExpiryTime != 0`, so the default configuration discarded the stored snapshot and init ended with no settings.
+
 ## [1.100.0] - 2026-12-22
 
 ### Added

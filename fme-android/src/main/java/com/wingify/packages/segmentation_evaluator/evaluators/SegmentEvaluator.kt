@@ -32,6 +32,7 @@ import com.wingify.providers.StorageProvider
 import com.wingify.services.LoggerService
 import com.wingify.services.StorageService
 import com.wingify.utils.DeviceInfo
+import com.wingify.utils.CustomAttributeUtil
 import com.wingify.utils.deviceTypeLookupError
 import com.wingify.utils.JsonNode
 import com.wingify.utils.asText
@@ -58,10 +59,37 @@ class SegmentEvaluator(val serviceContainer: ServiceContainer) {
     }
 
     /**
+     * Allow-listed custom attributes for the current evaluation.
+     *
+     * Populated by [prepareResolvedCustomAttributes] so `custom_attribute` operands
+     * reuse one bag (and one warn log) per getFlag call.
+     */
+    var resolvedCustomAttributesBag: Map<String, Any> = emptyMap()
+        private set
+
+    /**
+     * Resolves and caches custom attributes for the current [context] and [settings].
+     *
+     * Call once per getFlag evaluation to avoid repeating allow-list work and warn logs.
+     */
+    fun prepareResolvedCustomAttributes() {
+        resolvedCustomAttributesBag = CustomAttributeUtil.resolvedCustomAttributes(
+            context,
+            settings,
+            serviceContainer
+        )
+    }
+
+    /**
      * Validates if the segmentation defined in the DSL is applicable based on the provided properties.
+     *
+     * A leaf may contain both `custom_variable` and `custom_attribute`. Each is evaluated
+     * against its own property bag (`customVariables` vs [resolvedCustomAttributesBag]);
+     * both must pass (AND).
+     *
      * @param dsl The domain-specific language defining the segmentation rules.
-     * @param properties The properties against which the DSL rules are evaluated.
-     * @return A boolean indicating if the segmentation is valid.
+     * @param properties Custom variables (and other context properties) for `custom_variable` operands.
+     * @return `true` if the segmentation matches, `false` otherwise.
      */
     fun isSegmentationValid(dsl: JsonNode, properties: Map<String, Any>): Boolean {
         // Bare survey leaves ({ "vwo_surveyDisplayed": true }, { "252_vwo_survey…": … })
@@ -69,6 +97,20 @@ class SegmentEvaluator(val serviceContainer: ServiceContainer) {
         SurveySegmentDslAdapter.normalizeToSurveyOperand(dsl)?.let { surveyOperand ->
             return surveyEventOperandEvaluator.evaluate(surveyOperand, properties, context)
                 ?: false
+        }
+
+        val customVariableKey = SegmentOperatorValueEnum.CUSTOM_VARIABLE.value
+        val customAttributeKey = SegmentOperatorValueEnum.CUSTOM_ATTRIBUTE.value
+        val customVariableNode = dsl.get(customVariableKey)
+        val customAttributeNode = dsl.get(customAttributeKey)
+
+        if (customVariableNode != null && customAttributeNode != null) {
+            return evaluateCustomVariableWithSurvey(customVariableNode, properties) &&
+                evaluateCustomVariableOperand(customAttributeNode, resolvedCustomAttributesBag)
+        }
+
+        if (customAttributeNode != null) {
+            return evaluateCustomVariableOperand(customAttributeNode, resolvedCustomAttributesBag)
         }
 
         val entry: Map.Entry<String, JsonNode> = SegmentUtil.getKeyValue(dsl)
@@ -88,23 +130,10 @@ class SegmentEvaluator(val serviceContainer: ServiceContainer) {
             SegmentOperatorValueEnum.AND -> return every(subDsl, properties)
             SegmentOperatorValueEnum.OR -> return some(subDsl, properties)
 
-
-            SegmentOperatorValueEnum.CUSTOM_VARIABLE -> {
-
-                surveyEventOperandEvaluator
-                    .evaluate(subDsl, properties, context)
-                    ?.let { return it }
-
-                return SegmentOperandEvaluator(
-                    serviceContainer
-                ).evaluateCustomVariableDSL(
-                    subDsl,
-                    properties,
-                    settings?.accountId,
-                    feature,
-                    context
-                )
-            }
+            SegmentOperatorValueEnum.CUSTOM_VARIABLE ->
+                return evaluateCustomVariableWithSurvey(subDsl, properties)
+            SegmentOperatorValueEnum.CUSTOM_ATTRIBUTE ->
+                return evaluateCustomVariableOperand(subDsl, resolvedCustomAttributesBag)
 
             SegmentOperatorValueEnum.USER -> return SegmentOperandEvaluator(serviceContainer).evaluateUserDSL(
                 subDsl.toString(),
@@ -166,6 +195,43 @@ class SegmentEvaluator(val serviceContainer: ServiceContainer) {
 
             else -> return false
         }
+    }
+
+    /**
+     * Evaluates a `custom_variable` operand, including Pulse survey keys.
+     *
+     * Survey operands return a boolean; other keys fall through to [evaluateCustomVariableOperand].
+     */
+    private fun evaluateCustomVariableWithSurvey(
+        subDsl: JsonNode,
+        properties: Map<String, Any>
+    ): Boolean {
+        surveyEventOperandEvaluator
+            .evaluate(subDsl, properties, context)
+            ?.let { return it }
+        return evaluateCustomVariableOperand(subDsl, properties)
+    }
+
+    /**
+     * Evaluates a `custom_variable` or `custom_attribute` operand against [properties].
+     *
+     * Both operators share the same operand DSL (equality, `gt`/`lt`, `wildcard`, `regex`, `inlist`).
+     *
+     * @param subDsl Operand node (key to operator/value map).
+     * @param properties Custom variables, or the resolved custom-attribute bag.
+     * @return `true` when the operand matches [properties].
+     */
+    private fun evaluateCustomVariableOperand(
+        subDsl: JsonNode,
+        properties: Map<String, Any>
+    ): Boolean {
+        return SegmentOperandEvaluator(serviceContainer).evaluateCustomVariableDSL(
+            subDsl,
+            properties,
+            settings?.accountId,
+            feature,
+            context
+        )
     }
 
     /**

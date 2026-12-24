@@ -67,7 +67,9 @@ import java.lang.reflect.Type
 open class WingifyClient(
     settings: String?,
     val options: WingifyInitOptions,
-    private val wingifyBuilder: WingifyBuilder
+    // Module-only: init() starts polling through it after the client is known to be usable;
+    // [options].wingifyBuilder cannot be used because the builder may be created inside setInstance.
+    internal val wingifyBuilder: WingifyBuilder
 ) {
     internal var processedSettings: Settings? = null
     var settings: String? = null
@@ -78,29 +80,40 @@ open class WingifyClient(
     init {
         try {
             if (settings != null) {
-                this.settings = settings
-                this.processedSettings = gson.fromJson(settings, Settings::class.java)
-                // init SDKMetaUtil and set sdkVersion
-                //SDKMetaUtil.init()
-                val serviceContainer = createServiceContainer()
-                this.processedSettings?.let {
-                    SettingsUtil.processSettings(it, serviceContainer)
+                val parsed = gson.fromJson(settings, Settings::class.java)
+                // Invalid first-init schema must fail closed: do not process campaigns or log
+                // CLIENT_INITIALIZED. Panic-partial snapshots are still usable so panic can latch.
+                if (parsed == null || !areSettingsUsable(parsed)) {
+                    val serviceContainer = createServiceContainer()
+                    LoggerService.errorLog(
+                        key = "INVALID_SETTINGS_SCHEMA",
+                        data = mapOf(Constants.ERR to "Setting is invalid"),
+                        debugData = mapOf("an" to ApiEnum.INIT.value),
+                        shouldSendToVWO = true,
+                        serviceContainer = serviceContainer,
+                    )
+                } else {
+                    this.settings = settings
+                    this.processedSettings = parsed
+                    val serviceContainer = createServiceContainer()
+                    SettingsUtil.processSettings(parsed, serviceContainer)
+                    // Register handler so NetworkUtil can trigger refresh without a circular reference.
+                    serviceContainer.setForceRefreshHandler {
+                        val fetched = wingifyBuilder.getSettings(true, Constants.SETTINGS_PULL_ENDPOINT)
+                        if (fetched == null) return@setForceRefreshHandler false
+                        val applied = updateSettings(fetched, SettingsControlApplyMode.POST_PING_FETCH)
+                        if (applied) wingifyBuilder.syncOriginalSettings(fetched)
+                        applied
+                    }
+                    handleSettingsControlFlags(SettingsControlApplyMode.APPLY)
+                    serviceContainer.getLoggerService()
+                        ?.log(LogLevelEnum.INFO, "CLIENT_INITIALIZED", null)
                 }
-                // Register handler so NetworkUtil can trigger refresh without a circular reference.
-                serviceContainer.setForceRefreshHandler {
-                    val fetched = wingifyBuilder.getSettings(true, Constants.SETTINGS_PULL_ENDPOINT)
-                    if (fetched == null) return@setForceRefreshHandler false
-                    val applied = updateSettings(fetched, SettingsControlApplyMode.POST_PING_FETCH)
-                    if (applied) wingifyBuilder.syncOriginalSettings(fetched)
-                    applied
-                }
-                handleSettingsControlFlags(SettingsControlApplyMode.APPLY)
-                serviceContainer.getLoggerService()
-                    ?.log(LogLevelEnum.INFO, "CLIENT_INITIALIZED", null)
             }
         } catch (exception: Exception) {
+            processedSettings = null
             val serviceContainer = createServiceContainer()
-            serviceContainer?.getLoggerService()?.log(
+            serviceContainer.getLoggerService()?.log(
                 LogLevelEnum.ERROR,
                 "exception occurred while parsing settings " + exception.message,
                 null
@@ -138,6 +151,21 @@ open class WingifyClient(
         try {
             val parsed = gson.fromJson(newSettings, Settings::class.java) ?: return false
             val sc = createServiceContainer()
+            // Polling / later fetches must not flip lifecycle to SDK_INIT_FAILED; skip the snapshot.
+            if (!SettingsSchema().isSettingsValid(parsed)) {
+                LoggerService.errorLog(
+                    key = "INVALID_SETTINGS_SCHEMA",
+                    data = mapOf(
+                        "apiName" to ApiEnum.UPDATE_SETTINGS.value,
+                        "isViaWebhook" to false,
+                        Constants.ERR to "Setting is invalid",
+                    ),
+                    debugData = mapOf("an" to ApiEnum.UPDATE_SETTINGS.value),
+                    shouldSendToVWO = true,
+                    serviceContainer = sc,
+                )
+                return false
+            }
             if (!sc.panicManager.shouldApplySettingsSnapshot(parsed)) {
                 sc.getLoggerService()?.log(
                     LogLevelEnum.INFO,
@@ -165,6 +193,15 @@ open class WingifyClient(
             )
             return false
         }
+    }
+
+    /**
+     * First-init snapshots are usable when they pass schema, or when panic is present so
+     * the SDK can latch [com.wingify.SDKState.SDK_TURNED_OFF] even on a partial payload.
+     */
+    private fun areSettingsUsable(settings: Settings): Boolean {
+        if (SettingsSchema().isSettingsValid(settings)) return true
+        return settings.sdkMetaInfo?.panic != null
     }
 
     /**

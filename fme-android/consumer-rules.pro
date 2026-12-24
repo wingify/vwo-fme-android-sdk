@@ -24,6 +24,8 @@
 -keep class com.wingify.WingifyClient { *; }
 -keep class com.wingify.WingifyBuilder { *; }
 -keep class com.wingify.interfaces.IWingifyInitCallback { *; }
+-keep class com.wingify.interfaces.IWingifySdkStateListener { *; }
+-keep enum com.wingify.SDKState { *; }
 -keep class com.wingify.interfaces.IWingifyListener { *; }
 -keep class com.wingify.interfaces.logger.LogTransport { *; }
 -keep class com.wingify.interfaces.integration.IntegrationCallback { *; }

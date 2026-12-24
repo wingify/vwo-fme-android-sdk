@@ -19,6 +19,7 @@ import com.vwo.interfaces.IVwoInitCallback
 import com.vwo.models.user.VWOInitOptions
 import com.vwo.utils.DummySettingsReader
 import com.wingify.SDKState
+import com.wingify.Wingify
 import com.wingify.WingifyBuilder
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -35,7 +36,7 @@ class VWOInitTest {
         try {
             val stateField = VWO::class.java.getDeclaredField("state")
             stateField.isAccessible = true
-            stateField.set(null, SDKState.NOT_INITIALIZED)
+            stateField.set(null, SDKState.SDK_NOT_INITIALIZED)
         } catch (_: Exception) {
         }
     }
@@ -159,6 +160,50 @@ class VWOInitTest {
             assertEquals("VWO initialized successfully", successMessage)
             assertNotNull(vwoInstance)
         }
+    }
+
+    @Test
+    fun testGetStateTracksInitAndClear() {
+        val latch = CountDownLatch(1)
+        var vwoInstance: VWO? = null
+
+        val options = VWOInitOptions()
+        options.sdkKey = "get-state-sdk-key"
+        options.accountId = 54321
+        options.isUsageStatsDisabled = true
+        setupSpySettings(options)
+
+        assertEquals(SDKState.SDK_NOT_INITIALIZED, Wingify.getState(options.accountId, options.sdkKey))
+
+        VWO.init(options, object : IVwoInitCallback {
+            override fun vwoInitSuccess(vwo: VWO, message: String) {
+                vwoInstance = vwo
+                latch.countDown()
+            }
+
+            override fun vwoInitFailed(message: String) {
+                latch.countDown()
+            }
+        })
+
+        latch.await(5, TimeUnit.SECONDS)
+        val vwo = vwoInstance ?: return
+        assertEquals(SDKState.SDK_INITIALIZED, vwo.getState())
+
+        VWO.clearInstance(options.accountId, options.sdkKey)
+        assertEquals(SDKState.SDK_NOT_INITIALIZED, vwo.getState())
+    }
+
+    @Test
+    fun testGetStateBeforeInitIsNotInitialized() {
+        val options = VWOInitOptions()
+        options.sdkKey = "never-initialized-key"
+        options.accountId = 999
+
+        assertEquals(
+            SDKState.SDK_NOT_INITIALIZED,
+            VWO.getState(options.accountId, options.sdkKey),
+        )
     }
 
     private fun setupSpySettings(vwoInitOptions: VWOInitOptions) {

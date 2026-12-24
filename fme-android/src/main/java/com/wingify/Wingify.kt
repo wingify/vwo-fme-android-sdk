@@ -52,7 +52,24 @@ open class Wingify protected constructor(
     settings: String?,
     options: WingifyInitOptions,
     wingifyBuilder: WingifyBuilder,
+    // Frozen by init() before any async work, then threaded here: [options] is the caller's
+    // mutable object, so deriving the key from it at construction time can disagree with the
+    // key init() already wrote state and cached this client under.
+    private val accountKey: String,
 ) : WingifyClient(settings, options, wingifyBuilder) {
+
+    /**
+     * Compatibility overload for subclasses compiled against releases before 1.82.0.
+     *
+     * Recomputes the key from [options], which is only safe because no init() is involved when a
+     * subclass calls this itself. Not HIDDEN or synthetic: javac refuses to call synthetic
+     * constructors, so a client rebuilding a subclass would fail to compile against this SDK.
+     */
+    protected constructor(
+        settings: String?,
+        options: WingifyInitOptions,
+        wingifyBuilder: WingifyBuilder,
+    ) : this(settings, options, wingifyBuilder, getAccountKey(options.accountId, options.sdkKey))
 
     /**
      * Evaluates a feature flag asynchronously.
@@ -126,16 +143,27 @@ open class Wingify protected constructor(
         return super.exposeResult(featureKey, context)
     }
 
+    /**
+     * Returns the current initialization state for this instance's account.
+     *
+     * Only meaningful for a client received from [init]; it reports [SDKState.SDK_NOT_INITIALIZED]
+     * once that account is cleared via [clearInstance] or [clearAllInstances],
+     * [SDKState.SDK_INIT_FAILED] after a failed first init, and [SDKState.SDK_TURNED_OFF] while panic is on.
+     *
+     * Safe to call from any thread; never blocks.
+     */
+    fun getState(): SDKState = getAccountState(accountKey)
+
     companion object {
         private val accountStates: ConcurrentHashMap<String, SDKState> = ConcurrentHashMap()
         private val clientInstances: ConcurrentHashMap<String, WingifyClient> = ConcurrentHashMap()
 
-        private fun getAccountKey(options: WingifyInitOptions): String {
-            return "${options.accountId ?: 0}_${options.sdkKey ?: ""}"
+        internal fun getAccountKey(accountId: Int?, sdkKey: String?): String {
+            return "${accountId ?: 0}_${sdkKey ?: ""}"
         }
 
-        private fun getAccountState(accountKey: String): SDKState {
-            return accountStates[accountKey] ?: SDKState.NOT_INITIALIZED
+        internal fun getAccountState(accountKey: String): SDKState {
+            return accountStates[accountKey] ?: SDKState.SDK_NOT_INITIALIZED
         }
 
         private fun setAccountState(accountKey: String, state: SDKState) {
@@ -152,17 +180,19 @@ open class Wingify protected constructor(
 
         internal fun setInstance(
             options: WingifyInitOptions,
-            factory: (String?, WingifyInitOptions, WingifyBuilder) -> WingifyClient = ::Wingify,
+            accountId: Int?,
+            sdkKey: String?,
+            factory: (String?, WingifyInitOptions, WingifyBuilder, String) -> WingifyClient,
         ): WingifyClient {
+            val accountKey = getAccountKey(accountId, sdkKey)
             val builder: WingifyBuilder = options.wingifyBuilder ?: WingifyBuilder(options)
             builder.setLogger()
                 .setContext()
                 .setSharePreferences()
-                .setSettingsManager()
+                .setSettingsManager(accountId, sdkKey)
                 .setStorage()
                 .setNetworkManager()
                 .setSegmentation()
-                .initPolling()
 
             SDKMetaUtil.configureFromInitOptions(options)
             val deviceInfo = DeviceInfo()
@@ -184,7 +214,7 @@ open class Wingify protected constructor(
             val serviceContainer = builder.createServiceContainer(null, options)
             val settings = builder.getSettings(false)
 
-            val wingifyInstance = factory(settings, options, builder)
+            val wingifyInstance = factory(settings, options, builder, accountKey)
             wingifyInstance.processedSettings?.let { serviceContainer.setSettings(it) }
             wingifyInstance.isSettingsValid = builder.isSettingsValid
             wingifyInstance.settingsFetchTime = builder.settingsFetchTime
@@ -198,51 +228,96 @@ open class Wingify protected constructor(
 
         internal fun initWithFactory(
             options: WingifyInitOptions,
-            factory: (String?, WingifyInitOptions, WingifyBuilder) -> WingifyClient,
+            factory: (String?, WingifyInitOptions, WingifyBuilder, String) -> WingifyClient,
             onSuccess: (WingifyClient, String) -> Unit,
             onFailure: (String) -> Unit,
         ) {
-            val accountKey = getAccountKey(options)
+            // Snapshot the account identity once, before any async work. [options] is the caller's
+            // mutable object and this coroutine suspends in the settings fetch, so reading it
+            // again later would let the state key, the cache key and the client disagree.
+            val accountId = options.accountId
+            val sdkKey = options.sdkKey
+            val accountKey = getAccountKey(accountId, sdkKey)
             val currentState = getAccountState(accountKey)
             val initialLogger = ConsoleTransport(LogLevelEnum.INFO)
+            val stateListener = options.sdkStateListener
 
-            if (currentState == SDKState.INITIALIZING) {
+            // Caller code must never break init: a throw here would escape init() with the account
+            // already stored as SDK_INITIALIZING and no work scheduled, wedging that account. Two
+            // outcomes must also never collapse into one — an onFailure that throws inside the
+            // try below would be caught and reported a second time.
+            fun invokeSafely(what: String, block: () -> Unit) {
+                try {
+                    block()
+                } catch (e: Exception) {
+                    initialLogger.log(LogLevelEnum.ERROR, "$what threw: $e")
+                }
+            }
+
+            fun emitState(state: SDKState) = invokeSafely("sdkStateListener handling $state") {
+                stateListener?.onSdkStateChanged(state)
+            }
+
+            fun invokeInitCallback(callback: () -> Unit) = invokeSafely("init callback", callback)
+
+            fun notifyState(state: SDKState) {
+                setAccountState(accountKey, state)
+                emitState(state)
+            }
+
+            fun failInit(message: String) {
+                notifyState(SDKState.SDK_INIT_FAILED)
+                invokeInitCallback { onFailure(message) }
+            }
+
+            if (currentState == SDKState.SDK_INITIALIZING) {
                 initialLogger.log(LogLevelEnum.INFO, "Account $accountKey is already initializing")
+                emitState(SDKState.SDK_INITIALIZING)
+                // No deferred replay: the caller is told to wait rather than left hanging.
+                invokeInitCallback {
+                    onFailure(
+                        "Wingify initialization is already in progress for account $accountKey",
+                    )
+                }
                 return
             }
 
-            if (currentState == SDKState.INITIALIZED) {
+            if (currentState == SDKState.SDK_INITIALIZED || currentState == SDKState.SDK_TURNED_OFF) {
                 val existingInstance = getExistingInstance(accountKey)
                 if (existingInstance != null) {
                     initialLogger.log(
                         LogLevelEnum.INFO,
                         "Account $accountKey has already been initialized",
                     )
-                    onSuccess(
-                        existingInstance,
-                        "Wingify already initialized for this account",
-                    )
+                    emitState(currentState)
+                    invokeInitCallback {
+                        onSuccess(
+                            existingInstance,
+                            "Wingify already initialized for this account",
+                        )
+                    }
                     return
                 } else {
-                    setAccountState(accountKey, SDKState.NOT_INITIALIZED)
+                    // Reachable when clearInstance()/clearAllInstances() drops the cached client
+                    // between our state read and this lookup; reset so the transition below is
+                    // not SDK_INITIALIZED -> SDK_INITIALIZING.
+                    notifyState(SDKState.SDK_NOT_INITIALIZED)
                 }
             }
 
-            setAccountState(accountKey, SDKState.INITIALIZING)
+            notifyState(SDKState.SDK_INITIALIZING)
 
             CoroutineScope(Dispatchers.IO).launch {
                 try {
-                    if (options.sdkKey.isNullOrEmpty()) {
-                        setAccountState(accountKey, SDKState.NOT_INITIALIZED)
-                        onFailure(
+                    if (sdkKey.isNullOrEmpty()) {
+                        failInit(
                             "SDK key is required to initialize Wingify. Please provide the sdkKey in the options.",
                         )
                         return@launch
                     }
 
-                    if (options.accountId == null || options.accountId == 0) {
-                        setAccountState(accountKey, SDKState.NOT_INITIALIZED)
-                        onFailure(
+                    if (accountId == null || accountId == 0) {
+                        failInit(
                             "Account ID is required to initialize Wingify. Please provide the accountId in the options.",
                         )
                         return@launch
@@ -250,7 +325,17 @@ open class Wingify protected constructor(
 
                     lateinit var client: WingifyClient
                     val sdkInitTime = measureTimeMillis {
-                        client = setInstance(options, factory)
+                        client = setInstance(options, accountId, sdkKey, factory)
+                    }
+
+                    // No settings means later flag calls return a disabled flag. Fail here instead.
+                    // Wrong key, invalid schema, and a failed fetch all land here. Polling is not
+                    // started: a failed first init must not leave a settings poller behind.
+                    if (client.processedSettings == null) {
+                        failInit(
+                            "Wingify initialization failed for account $accountKey: settings could not be loaded",
+                        )
+                        return@launch
                     }
 
                     val serviceContainer = client.createServiceContainer()
@@ -260,17 +345,40 @@ open class Wingify protected constructor(
                     client.sendUsageStats(sdkInitTime, serviceContainer)
 
                     cacheInstance(accountKey, client)
-                    setAccountState(accountKey, SDKState.INITIALIZED)
-                    onSuccess(client, "Wingify initialized successfully")
+                    serviceContainer.panicManager.setOnPanicChanged { active ->
+                        val current = getAccountState(accountKey)
+                        if (current == SDKState.SDK_INIT_FAILED || current == SDKState.SDK_NOT_INITIALIZED) {
+                            return@setOnPanicChanged
+                        }
+                        notifyState(if (active) SDKState.SDK_TURNED_OFF else SDKState.SDK_INITIALIZED)
+                    }
+                    // Panic already latched in the constructor; do not also emit SDK_INITIALIZED.
+                    val readyState = if (serviceContainer.panicManager.isPanicActive()) {
+                        SDKState.SDK_TURNED_OFF
+                    } else {
+                        SDKState.SDK_INITIALIZED
+                    }
+                    notifyState(readyState)
+                    invokeInitCallback { onSuccess(client, "Wingify initialized successfully") }
 
-                    serviceContainer.getBatchManager().let {
-                        it.initBatchManager(serviceContainer)
-                        it.sdkDataManager = StorageProvider.sdkDataManager
-                        it.start(it.initName, null)
+                    // Post-success work is fire-and-forget: init already succeeded, so a throw here
+                    // must not be reported as a failure.
+                    try {
+                        // Batch upload first: it carries user events, so polling must not be able
+                        // to starve it by throwing here.
+                        serviceContainer.getBatchManager().let {
+                            it.initBatchManager(serviceContainer)
+                            it.sdkDataManager = StorageProvider.sdkDataManager
+                            it.start(it.initName, null)
+                        }
+                        // Polling starts only now: a failed init must not leave a polling thread
+                        // fetching settings for a client that was never handed to the caller.
+                        client.wingifyBuilder.initPolling()
+                    } catch (e: Exception) {
+                        initialLogger.log(LogLevelEnum.ERROR, "post-init background start threw: $e")
                     }
                 } catch (exception: Exception) {
-                    setAccountState(accountKey, SDKState.NOT_INITIALIZED)
-                    onFailure(
+                    failInit(
                         "Wingify initialization failed for account $accountKey: ${exception.message}",
                     )
                 }
@@ -291,8 +399,7 @@ open class Wingify protected constructor(
          * Returns a cached client instance for the account, or null if not initialized.
          */
         internal fun getClientInstance(accountId: Int?, sdkKey: String?): WingifyClient? {
-            val accountKey = "${accountId ?: 0}_${sdkKey ?: ""}"
-            return getExistingInstance(accountKey)
+            return getExistingInstance(getAccountKey(accountId, sdkKey))
         }
 
         /**
@@ -304,6 +411,21 @@ open class Wingify protected constructor(
         }
 
         /**
+         * Returns the current initialization state for an account without needing a client.
+         *
+         * Unlike the instance-level `getState()`, this works before the first [init] completes, so
+         * it can be polled while the SDK is still initializing. Reports
+         * [SDKState.SDK_NOT_INITIALIZED] for an account that was never initialized,
+         * [SDKState.SDK_INIT_FAILED] after a failed first init, and [SDKState.SDK_TURNED_OFF] while panic is on.
+         *
+         * Safe to call from any thread; never blocks.
+         */
+        @JvmStatic
+        fun getState(accountId: Int?, sdkKey: String?): SDKState {
+            return getAccountState(getAccountKey(accountId, sdkKey))
+        }
+
+        /**
          * Clears the cached instance for an account so the next [init] runs fresh setup.
          *
          * Also forgets in-memory consent wipe-once state so a later deny after re-init
@@ -311,9 +433,9 @@ open class Wingify protected constructor(
          */
         @JvmStatic
         fun clearInstance(accountId: Int?, sdkKey: String?) {
-            val accountKey = "${accountId ?: 0}_${sdkKey ?: ""}"
+            val accountKey = getAccountKey(accountId, sdkKey)
             clientInstances.remove(accountKey)
-            setAccountState(accountKey, SDKState.NOT_INITIALIZED)
+            setAccountState(accountKey, SDKState.SDK_NOT_INITIALIZED)
             ConsentGuard.clearWipedUserIds()
         }
 

@@ -44,10 +44,17 @@ import kotlin.collections.set
  * operate correctly. It initializes and stores settings based on the provided initialization
  * options.
  */
-class SettingsManager(internal val options: WingifyInitOptions) {
+class SettingsManager(
+    internal val options: WingifyInitOptions,
+    // Snapshotted by init() before any async work; [options] stays mutable, so reading it here
+    // after an await could bind this manager to a different account than the client it serves.
+    val accountId: Int?,
+    val sdkKey: String?,
+) {
+    /** Compatibility overload for callers that construct a manager outside init(). */
+    constructor(options: WingifyInitOptions) : this(options, options.accountId, options.sdkKey)
+
     var serviceContainer: ServiceContainer? = null
-    val sdkKey = options.sdkKey
-    val accountId = options.accountId
 
     private val fetchMutex = Mutex()
 
@@ -139,9 +146,10 @@ class SettingsManager(internal val options: WingifyInitOptions) {
                 }
             } else {
                 responseString = fetchAndCacheServerSettings()
-                if (responseString == null && cachedSettingsAllowed()) {
-                    //Return settings even if it is expired - SDK should work as long as there is setting in cache.
-                    responseString = getCachedSetting()
+                // A stale snapshot beats failing init when the device is offline, so fall back
+                // to the last good copy even when caching is off (expiry 0) or it has expired.
+                if (responseString.isNullOrEmpty()) {
+                    responseString = getCachedSetting()?.takeUnless { it.isEmpty() }
                 }
             }
             return responseString
@@ -157,8 +165,6 @@ class SettingsManager(internal val options: WingifyInitOptions) {
         }
         return null
     }
-
-    private fun cachedSettingsAllowed() = cachedSettingsExpiryInterval != 0
 
     private fun fetchAndCacheServerSettings(
         endpoint: String = Constants.SETTINGS_ENDPOINT,

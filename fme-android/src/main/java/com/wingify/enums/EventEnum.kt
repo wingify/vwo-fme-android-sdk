@@ -55,3 +55,13 @@ enum class EventEnum(val value: String) {
     /** Track Usage event */
     VWO_FE_TRACK_USAGE("vwo_feTrackUsage")
 }
+
+/**
+ * Events the SDK emits about itself rather than on behalf of a user. Queuing one lets the
+ * next upload cycle replay it, which for a failure report reproduces the failure and
+ * generates another, so the queue grows instead of draining.
+ */
+internal val INTERNAL_EVENT_NAMES = setOf(
+    EventEnum.VWO_DEBUGGER_EVENT.value,
+    EventEnum.VWO_COLLECT_CONTROL_PING.value,
+)

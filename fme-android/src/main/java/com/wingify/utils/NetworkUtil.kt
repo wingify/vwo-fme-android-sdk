@@ -230,13 +230,22 @@ class NetworkUtil {
         }
 
         /**
-         * Adds custom variables to visitor props based on postSegmentationVariables.
+         * Adds custom variables and custom attributes to visitor props for post-segmentation.
+         *
+         * Custom variables are included only when listed in [WingifyUserContext.postSegmentationVariables].
+         * Validated custom attributes are always attached when a variation is shown.
+         *
          * @param properties The payload data for the event.
-         * @param context The user context containing customVariables and postSegmentationVariables.
+         * @param context The user context containing customVariables, postSegmentationVariables,
+         * and customAttributes.
+         * @param settings Account settings used to validate custom attribute keys.
+         * @param serviceContainer Logger container for invalid-key warnings.
          */
         private fun addCustomVariablesToVisitorProps(
             properties: EventArchPayload,
-            context: WingifyUserContext?
+            context: WingifyUserContext?,
+            settings: Settings,
+            serviceContainer: ServiceContainer
         ) {
             // A temporary map to hold all custom variables and device info to be added.
             val variablesToAdd = mutableMapOf<String, Any>()
@@ -252,6 +261,12 @@ class NetworkUtil {
                     }
                 }
             }
+
+            // Custom attributes that passed settings validation are always sent for post-segmentation
+            // when a variation is shown (pre-seg already succeeded for this impression path).
+            variablesToAdd.putAll(
+                CustomAttributeUtil.resolvedCustomAttributes(context, settings, serviceContainer)
+            )
 
             // Get the Android application context from the singleton StorageProvider.
             // Use .let to safely execute the block only if the context reference is not null.
@@ -276,14 +291,21 @@ class NetworkUtil {
 
         /**
          * Returns the payload data for the track user API.
-         * @param settings  The settings model containing configuration.
-         * @param userId  The ID of the user.
-         * @param eventName  The name of the event.
+         *
+         * For `vwo_variationShown`, also attaches post-segmentation custom variables
+         * and allow-listed custom attributes to visitor props.
+         *
+         * @param settings The settings model containing configuration.
+         * @param context The user context for this impression.
+         * @param userId The ID of the user.
+         * @param eventName The name of the event.
          * @param campaignId The ID of the campaign.
-         * @param variationId  The ID of the variation.
-         * @param visitorUserAgent  The user agent of the user.
-         * @param ipAddress  The IP address of the user.
-         * @return
+         * @param variationId The ID of the variation.
+         * @param visitorUserAgent The user agent of the user.
+         * @param ipAddress The IP address of the user.
+         * @param featureId Optional feature id included on the event props.
+         * @param serviceContainer SDK services used for payload construction and logging.
+         * @return Serialized event-arch payload as a map.
          */
         fun getTrackUserPayloadData(
             settings: Settings,
@@ -317,8 +339,7 @@ class NetworkUtil {
 
             if (eventName == EventEnum.VWO_VARIATION_SHOWN.value) {
                 properties.d?.event?.props?.setIsMII(FMEConfig.isMISdkLinked)
-                // Add custom variables to visitor props for VWO_VARIATION_SHOWN events
-                addCustomVariablesToVisitorProps(properties, context)
+                addCustomVariablesToVisitorProps(properties, context, settings, serviceContainer)
             }
 
             serviceContainer.getLoggerService()?.log(

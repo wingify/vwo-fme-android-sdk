@@ -23,13 +23,22 @@ import com.wingify.utils.UUIDUtils.getUUID
  * User context for Wingify SDK operations.
  *
  * Encapsulates information about a user, including their ID, custom variables,
- * variation targeting variables, and bucketing options.
+ * custom attributes, variation targeting variables, and bucketing options.
  */
 open class WingifyUserContext {
 
     var id: String? = null
 
     var customVariables: MutableMap<String, Any> = HashMap()
+
+    /**
+     * Account custom attributes for pre-segmentation and automatic post-segmentation.
+     *
+     * Keys should match the account allow-list in settings (`customAttributes`); unknown
+     * keys are ignored. Providing a subset of allow-listed keys is valid.
+     * Validated values are attached automatically on `vwo_variationShown`.
+     */
+    var customAttributes: MutableMap<String, Any> = HashMap()
 
     var postSegmentationVariables: List<String>? = null
 
@@ -101,6 +110,7 @@ open class WingifyUserContext {
         val copy = WingifyUserContext()
         copy.id = id
         copy.customVariables = HashMap(customVariables)
+        copy.customAttributes = HashMap(customAttributes)
         copy.variationTargetingVariables = HashMap(variationTargetingVariables)
         copy.postSegmentationVariables = postSegmentationVariables?.toList()
         copy.sessionId = sessionId

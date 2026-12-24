@@ -72,6 +72,8 @@
 
   "FAILURE_PANIC_HEARTBEAT": "Could not send panic mode heartbeat signal to out server",
 
+  "PANIC_LATCH_HOOK_FAILED": "Panic mode changed to {active} but the panic-state hook threw: {err}. The latch is applied; the reported SDK state may be stale.",
+
   "MEG_CAMPAIGN_CLONE_FAILED": "MEG: failed to clone campaign {campaignKey}. Error: {err}",
   "MEG_CAMPAIGN_VARIATION_MAPPING_FAILED": "MEG: failed to convert campaign {campaignKey} to variation. Error: {err}",
 

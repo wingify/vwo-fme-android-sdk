@@ -18,6 +18,7 @@ package com.wingify.models
 import com.google.gson.annotations.JsonAdapter
 import com.google.gson.annotations.SerializedName
 import com.wingify.WingifyClient
+import com.wingify.utils.CustomAttributeKeysAdapter
 
 /**
  * Represents VWO settings.
@@ -69,6 +70,17 @@ class Settings {
     @JsonAdapter(WingifyClient.HoldoutGroupAdapter::class)
     @SerializedName("holdouts")
     var holdoutGroups: List<HoldoutGroup>? = null
+
+    /**
+     * Account-level custom attribute keys (settings key: `customAttributes`).
+     *
+     * Used to validate [com.wingify.models.user.WingifyUserContext.customAttributes]
+     * before pre/post segmentation. Accepts a string array, object array, or keyed map.
+     * Null means the field was omitted from settings (all provided keys are accepted).
+     */
+    @JsonAdapter(CustomAttributeKeysAdapter::class)
+    @SerializedName("customAttributes")
+    var customAttributeKeys: List<String>? = null
 
     @SerializedName("isMAU")
     var isUsageTracked: Boolean? = null

@@ -118,6 +118,49 @@ class PanicManagerCollectTest {
     }
 
     @Test
+    fun onPanicChangedFiresOnLatchAndClear() {
+        val changes = mutableListOf<Boolean>()
+        service.setOnPanicChanged { changes.add(it) }
+        service.applyResponseControl("""{"panicMode":1000}""")
+        service.applyResponseControl("""{"panicMode":2000}""")
+        service.applyResponseControl("{}")
+        assertEquals(listOf(true, false), changes)
+    }
+
+    @Test
+    fun onPanicChangedDoesNotReplaceOnPanicActivated() {
+        var activated = 0
+        val changes = mutableListOf<Boolean>()
+        service.setOnPanicActivated { activated++ }
+        service.setOnPanicChanged { changes.add(it) }
+        service.applyResponseControl("""{"panicMode":1000}""")
+        service.applyResponseControl("{}")
+        assertEquals(1, activated)
+        assertEquals(listOf(true, false), changes)
+    }
+
+    /**
+     * Guards the public hook contract, not a known failure: a handler registered straight on this
+     * class (as here) can throw, and the latch is already applied when it runs. Without the guard
+     * the throw skips the force-refresh flag the caller needs. Wingify.init registers the only
+     * production handler and swallows its own throws, so this path is not reachable from the SDK.
+     */
+    @Test
+    fun throwingOnPanicChangedKeepsLatchAndForceRefresh() {
+        service.setOnPanicChanged { throw IllegalStateException("hook boom") }
+
+        val latched = service.applyResponseControl("""{"panicMode":1000}""")
+        assertTrue(latched.isPanicActive)
+        assertTrue("the latch must stay applied", service.isPanicActive())
+
+        // A clear arms a force refresh; a throwing hook must not swallow that flag.
+        val cleared = service.applyResponseControl("{}")
+        assertFalse(cleared.isPanicActive)
+        assertTrue(cleared.shouldTriggerForceRefresh)
+        assertFalse(service.isPanicActive())
+    }
+
+    @Test
     fun onPanicActivatedFiresOnceUntilCleared() {
         var count = 0
         service.setOnPanicActivated { count++ }

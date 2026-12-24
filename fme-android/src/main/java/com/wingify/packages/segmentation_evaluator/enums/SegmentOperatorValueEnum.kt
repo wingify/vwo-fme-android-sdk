@@ -25,6 +25,8 @@ enum class SegmentOperatorValueEnum(val value: String) {
     NOT("not"),
     OR("or"),
     CUSTOM_VARIABLE("custom_variable"),
+    /** Account-level custom attribute operand; uses the same operators as [CUSTOM_VARIABLE]. */
+    CUSTOM_ATTRIBUTE("custom_attribute"),
     USER("user"),
     COUNTRY("country"),
     REGION("region"),

@@ -17,28 +17,45 @@ package com.wingify
 
 /**
  * Represents the current initialization state of the VWO SDK.
- * 
- * This enum is used to track and manage the lifecycle of the SDK initialization process,
- * preventing multiple concurrent initialization attempts and ensuring proper state management. 
- * Required to ensure only one instance is initialized at any given time.
+ *
+ * Every value is prefixed `SDK_` so the names read the same as the lifecycle status names used by
+ * the other VWO FME SDKs. Tracks the SDK lifecycle so callers can distinguish never-initialized,
+ * in-flight init, success, first-init failure, and panic (turned off).
+ *
+ * The enum name is part of the public contract: it is what a listener or log prints, so a value is
+ * never renamed without a major version. Values are also never reordered — [ordinal] is not a
+ * supported identity, so always compare by name.
  */
 enum class SDKState(val message: String) {
-    
+
     /**
-     * SDK has not been initialized yet or initialization has failed.
-     * VWO functionality is not available when the SDK is in this state.
+     * SDK has not been initialized yet, or the account was cleared.
+     * Distinct from [SDK_INIT_FAILED]: this account was never started, or was reset.
      */
-    NOT_INITIALIZED("VWO is not initialized."),
-    
+    SDK_NOT_INITIALIZED("VWO is not initialized."),
+
     /**
      * SDK initialization is currently in progress.
      * This state prevents multiple concurrent initialization attempts.
      */
-    INITIALIZING("VWO is already initializing."),
-    
+    SDK_INITIALIZING("VWO is already initializing."),
+
     /**
      * SDK has been successfully initialized and is ready for use.
      * All VWO functionality is available when the SDK is in this state.
      */
-    INITIALIZED("VWO has already initialized."),
+    SDK_INITIALIZED("VWO has already initialized."),
+
+    /**
+     * First initialization failed (missing credentials, wrong key, invalid schema,
+     * or settings could not be loaded). Polling is not started. A later [com.wingify.Wingify.init]
+     * for this account may retry. Settings fetch failures during polling must not use this.
+     */
+    SDK_INIT_FAILED("VWO initialization failed."),
+
+    /**
+     * SDK setup completed but panic mode is latched, so client APIs are blocked.
+     * Replaces exposing panic as a separate boolean on the public status API.
+     */
+    SDK_TURNED_OFF("VWO is turned off."),
 }

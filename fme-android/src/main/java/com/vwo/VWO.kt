@@ -20,6 +20,7 @@ import com.vwo.interfaces.IVwoListener
 import com.vwo.models.user.FlagCollection
 import com.vwo.models.user.VWOInitOptions
 import com.vwo.models.user.VWOUserContext
+import com.wingify.SDKState
 import com.wingify.Wingify
 import com.wingify.WingifyBuilder
 import com.wingify.models.user.WingifyInitOptions
@@ -39,6 +40,9 @@ class VWO private constructor(
     settings: String?,
     options: WingifyInitOptions,
     wingifyBuilder: WingifyBuilder,
+    // Frozen by init() before any async work; [options] is the caller's mutable object, so
+    // deriving the key here could disagree with the key init() stored state under.
+    private val accountKey: String,
 ) : VWOClient(settings, options, wingifyBuilder) {
 
     companion object {
@@ -53,7 +57,9 @@ class VWO private constructor(
         fun init(options: VWOInitOptions, initListener: IVwoInitCallback) {
             Wingify.initWithFactory(
                 options,
-                factory = { settings, initOptions, builder -> VWO(settings, initOptions, builder) },
+                factory = { settings, initOptions, builder, accountKey ->
+                    VWO(settings, initOptions, builder, accountKey)
+                },
                 onSuccess = { client, message ->
                     initListener.vwoInitSuccess(
                         client as VWO,
@@ -76,6 +82,18 @@ class VWO private constructor(
         @JvmStatic
         fun getInstance(accountId: Int?, sdkKey: String?): VWO? {
             return Wingify.getClientInstance(accountId, sdkKey) as? VWO
+        }
+
+        @Deprecated(
+            message = "Use com.wingify.Wingify.getState instead",
+            replaceWith = ReplaceWith(
+                "Wingify.getState(accountId, sdkKey)",
+                "com.wingify.Wingify",
+            ),
+        )
+        @JvmStatic
+        fun getState(accountId: Int?, sdkKey: String?): SDKState {
+            return Wingify.getState(accountId, sdkKey)
         }
 
         @Deprecated(
@@ -159,4 +177,13 @@ class VWO private constructor(
     fun exposeResult(featureKey: String, context: VWOUserContext): Boolean {
         return super.exposeResult(featureKey, context)
     }
+
+    /**
+     * Returns the current initialization state for this instance's account.
+     *
+     * Reports [SDKState.SDK_NOT_INITIALIZED] once that account is cleared via [clearInstance] or
+     * [clearAllInstances], [SDKState.SDK_INIT_FAILED] after a failed first init, and
+     * [SDKState.SDK_TURNED_OFF] while panic is on. Safe to call from any thread; never blocks.
+     */
+    fun getState(): SDKState = Wingify.getAccountState(accountKey)
 }

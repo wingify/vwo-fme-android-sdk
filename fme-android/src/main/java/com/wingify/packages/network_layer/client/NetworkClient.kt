@@ -104,7 +104,12 @@ class NetworkClient : NetworkClientInterface {
 
                 val contentType = connection.getHeaderField("Content-Type")
 
-                if (statusCode != 200 || !contentType.contains(request.expectedResponseType)) {
+                if (statusCode != 200 || !isAcceptedGetContentType(
+                        contentType,
+                        request.expectedResponseType,
+                        request.path
+                    )
+                ) {
                     val error =
                         "Invalid response. Status Code: " + statusCode + ", Response : " + connection.responseMessage
                     responseModel.error = Exception(error)
@@ -469,6 +474,25 @@ class NetworkClient : NetworkClientInterface {
     }
 
     companion object {
+        private const val CONTENT_TYPE_JSON = "application/json"
+        private const val CONTENT_TYPE_JAVASCRIPT = "application/javascript"
+
+        /**
+         * GET succeeds only when Content-Type matches the request expectation.
+         * `/check-attribute` also accepts JSON: the gateway returns `application/json`,
+         * while DaCDN still returns `application/javascript`.
+         */
+        internal fun isAcceptedGetContentType(
+            contentType: String?,
+            expectedResponseType: String,
+            path: String?,
+        ): Boolean {
+            if (contentType.isNullOrEmpty()) return false
+            if (contentType.contains(expectedResponseType)) return true
+            return path == UrlEnum.ATTRIBUTE_CHECK.url &&
+                (contentType.contains(CONTENT_TYPE_JSON) || contentType.contains(CONTENT_TYPE_JAVASCRIPT))
+        }
+
         /**
          * Constructs a URL from network options.
          *

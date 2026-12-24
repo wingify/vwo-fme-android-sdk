@@ -57,10 +57,15 @@ class SegmentationManager {
     }
 
     /**
-     * This method sets the contextual data required for segmentation.
-     * @param settings  SettingsModel object containing the account settings.
-     * @param feature   FeatureModel object containing the feature settings.
-     * @param context   VWOContext object containing the user context.
+     * Sets the contextual data required for segmentation.
+     *
+     * Resolves allow-listed custom attributes once for this getFlag evaluation
+     * via [SegmentEvaluator.prepareResolvedCustomAttributes].
+     *
+     * @param settings Account settings.
+     * @param feature Feature being evaluated.
+     * @param context User context containing custom variables and custom attributes.
+     * @param serviceContainer SDK services used for evaluation and gateway calls.
      */
     fun setContextualData(
         settings: Settings,
@@ -72,6 +77,7 @@ class SegmentationManager {
         evaluator?.context = context
         evaluator?.settings = settings
         evaluator?.feature = feature
+        evaluator?.prepareResolvedCustomAttributes()
 
         // if user agent is null or empty, return
         if (StorageProvider.userAgent.isEmpty()) {

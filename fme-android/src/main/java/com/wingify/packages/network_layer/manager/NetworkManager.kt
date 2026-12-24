@@ -19,6 +19,7 @@ import com.vwo.packages.logger.enums.LogLevelEnum
 import com.wingify.ServiceContainer
 import com.wingify.constants.Constants.EVENT_BATCH_ENDPOINT
 import com.wingify.enums.EventEnum
+import com.wingify.enums.INTERNAL_EVENT_NAMES
 import com.wingify.enums.UrlEnum
 import com.wingify.interfaces.networking.NetworkClientInterface
 import com.wingify.packages.network_layer.client.NetworkClient
@@ -198,11 +199,25 @@ object NetworkManager {
     }
 
     /**
+     * Returns whether [eventName] is an internal SDK event rather than user data.
+     *
+     * Matches the whole name, so a user event that merely contains one of these strings is
+     * still treated as user data.
+     *
+     * @param eventName Name carried by the request, or null when it carries none.
+     * @return true for internal events; false for user events and for a missing name.
+     */
+    private fun isInternalEvent(eventName: String?): Boolean =
+        eventName != null && INTERNAL_EVENT_NAMES.contains(eventName)
+
+    /**
      * Adds a request to the offline batch for later uploading.
      *
      * This function serializes the request body using Gson and stores it in the database along
      * with the SDK key and account ID.
      * The stored request will be included in the next batch upload when the device is online.
+     *
+     * Internal SDK events are dropped instead of queued: see [isInternalEvent].
      *
      * @param request The request to be added to the batch.
      * @param serviceContainer The service container containing the SDK key and account ID.
@@ -211,6 +226,7 @@ object NetworkManager {
         request: RequestModel,
         serviceContainer: ServiceContainer
     ) {
+        if (isInternalEvent(request.eventName)) return
         val requestString = GsonUtil.gson.toJson(request.body).toString()
         StorageProvider.sdkDataManager?.saveSdkData(
             sdkKey = serviceContainer.getSdkKey(),

@@ -138,8 +138,12 @@ object Constants {
     const val REGEX_REQUIRES_GATEWAY_SERVICE =
         "\\b(country|region|city|browser_string)\\b"
 
+    /**
+     * Detects segment DSL that requires the gateway: location/UA operators, or `inlist(...)`
+     * on `custom_variable` / `custom_attribute`.
+     */
     const val REGEX_SEGMENTATION_FULL =
-        "$REGEX_REQUIRES_GATEWAY_SERVICE|\"custom_variable\"\\s*:\\s*\\{\\s*\"name\"\\s*:\\s*\"inlist\\([^)]*\\)\""
+        "$REGEX_REQUIRES_GATEWAY_SERVICE|\"custom_variable\"\\s*:\\s*\\{\\s*\"name\"\\s*:\\s*\"inlist\\([^)]*\\)\"|\"custom_attribute\"\\s*:\\s*\\{\\s*\"name\"\\s*:\\s*\"inlist\\([^)]*\\)\""
 
     /**
      * Pulse survey DSL leaf. Survey id and question id are optional: dashboard Any omits them;

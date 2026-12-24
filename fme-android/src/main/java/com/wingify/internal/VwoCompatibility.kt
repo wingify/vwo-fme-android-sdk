@@ -27,12 +27,16 @@ import com.wingify.models.user.WingifyUserContext
 
 /**
  * Returns a [VWOUserContext] for legacy [com.vwo] APIs.
+ *
+ * Copies id, custom variables, custom attributes, and related targeting fields.
+ * Already-[VWOUserContext] instances are returned as-is.
  */
 internal fun WingifyUserContext.toVwoUserContext(): VWOUserContext {
     if (this is VWOUserContext) return this
     val vwo = VWOUserContext()
     vwo.id = id
     vwo.customVariables = HashMap(customVariables)
+    vwo.customAttributes = HashMap(customAttributes)
     vwo.postSegmentationVariables = postSegmentationVariables
     vwo.variationTargetingVariables = HashMap(variationTargetingVariables)
     vwo.sessionId = sessionId

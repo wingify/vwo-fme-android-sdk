@@ -60,6 +60,7 @@ class PanicManager {
     private val refreshInProgress = AtomicBoolean(false)
     private val pingConfirmationInProgress = AtomicBoolean(false)
     private var onPanicActivated: (() -> Unit)? = null
+    private var onPanicChanged: ((Boolean) -> Unit)? = null
 
     internal var loggerService: LoggerService? = null
 
@@ -71,6 +72,16 @@ class PanicManager {
      */
     fun setOnPanicActivated(handler: (() -> Unit)?) {
         onPanicActivated = handler
+    }
+
+    /**
+     * Registers a hook invoked when the panic latch changes (on or off).
+     * Used to map panic onto [com.wingify.SDKState.SDK_TURNED_OFF] / [com.wingify.SDKState.SDK_INITIALIZED].
+     *
+     * @param handler Callback with the new latch value, or null to clear the hook.
+     */
+    fun setOnPanicChanged(handler: ((Boolean) -> Unit)?) {
+        onPanicChanged = handler
     }
 
     /**
@@ -250,7 +261,7 @@ class PanicManager {
         val wasActive = panicActive
         val panicTs = settings.sdkMetaInfo?.panic?.toString()
         if (panicTs.isNullOrEmpty()) {
-            if (wasActive) needsPing = true else panicActive = false
+            if (wasActive) needsPing = true else setPanicLatch(false)
         } else {
             latchIfFreshPanic(panicTs, wasActive)
         }
@@ -320,13 +331,13 @@ class PanicManager {
      */
     private fun applyPanicFromDaCdn(json: com.google.gson.JsonObject, hasPanic: Boolean, wasActive: Boolean) {
         if (!hasPanic) {
-            panicActive = false
+            setPanicLatch(false)
             if (wasActive) logInfo("PANIC_MODE_CLEARED_VIA_RESPONSE", null)
             return
         }
         val panicTs = parseTimestamp(json.get("panicMode"))
         if (panicTs.isNullOrEmpty()) {
-            panicActive = false
+            setPanicLatch(false)
             if (wasActive) logInfo("PANIC_MODE_CLEARED_VIA_RESPONSE", null)
         } else {
             latchIfFreshPanic(panicTs, wasActive)
@@ -358,14 +369,41 @@ class PanicManager {
      * @param wasActive Panic state before this latch.
      */
     private fun latchPanic(panicTs: String, wasActive: Boolean) {
-        panicActive = true
         if (wasActive && lastPanicTimestamp != panicTs) {
             logInfo("PANIC_MODE_TIMESTAMP_UPDATED", mapOf("panicTs" to panicTs))
         }
         lastPanicTimestamp = panicTs
-        if (!wasActive) {
+        val turnedOn = !wasActive
+        setPanicLatch(true)
+        if (turnedOn) {
             logInfo("PANIC_MODE_ACTIVATED", mapOf("panicTs" to panicTs))
             onPanicActivated?.invoke()
+        }
+    }
+
+    /**
+     * Updates the latch and notifies [onPanicChanged] only when the value actually changes.
+     *
+     * The hook is registered through the public [setOnPanicChanged], so its body is caller code and
+     * not under this class's control. [panicActive] is already updated by the time it runs, so an
+     * escaping throw would unwind past the [ControlResult] that `latchPanic`'s callers read to arm
+     * a force refresh or clear the latch. Today the only registration (Wingify.init) swallows its
+     * own throws via `invokeSafely`, so this guard is not covering a known failure; it keeps a
+     * caller-supplied hook from corrupting panic control if one is ever registered directly.
+     *
+     * @param active Whether panic should be latched on.
+     */
+    private fun setPanicLatch(active: Boolean) {
+        if (panicActive == active) return
+        panicActive = active
+        try {
+            onPanicChanged?.invoke(active)
+        } catch (e: Exception) {
+            loggerService?.log(
+                LogLevelEnum.ERROR,
+                "PANIC_LATCH_HOOK_FAILED",
+                mapOf("active" to active.toString(), "err" to e.message),
+            )
         }
     }
 
@@ -377,7 +415,7 @@ class PanicManager {
      * @return Control flags; refresh is requested only when panic was on.
      */
     private fun clearViaResponse(wasActive: Boolean): ControlResult {
-        panicActive = false
+        setPanicLatch(false)
         if (!wasActive) return ControlResult(false)
         logInfo("PANIC_MODE_CLEARED_VIA_RESPONSE", null)
         return ControlResult(false, shouldTriggerForceRefresh = true, isRefreshFromPanicClear = true)

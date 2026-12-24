@@ -182,7 +182,7 @@ wingifyClient.setAlias(context, "alias_id");
 | Custom network client | `com.wingify.interfaces.networking.NetworkClientInterface` |
 | HTTP verbs | `com.wingify.interfaces.networking.HttpMethods` |
 
-`Wingify` supports the same operations as `VWO`: `init`, `getFlag`, `trackEvent`, `setAttribute`, `setAlias`, `updateSettings`, and instance cache helpers (`getInstance`, `clearInstance`, `clearAllInstances`).
+`Wingify` supports the same operations as `VWO`: `init`, `getFlag`, `trackEvent`, `setAttribute`, `setAlias`, `updateSettings`, `getState`, and instance cache helpers (`getInstance`, `clearInstance`, `clearAllInstances`).
 
 ### Extension interfaces
 

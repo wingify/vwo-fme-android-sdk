@@ -43,6 +43,8 @@ class VWOUserContextTest {
         assertNull(userContext.id)
         assertNotNull(userContext.customVariables)
         assertTrue(userContext.hasConsented)
+        assertNotNull(userContext.customAttributes)
+        assertTrue(userContext.customAttributes.isEmpty())
     }
 
     @Test
@@ -50,6 +52,15 @@ class VWOUserContextTest {
         val testUserId = "test_user_123"
         userContext.id = testUserId
         assertEquals(testUserId, userContext.id)
+    }
+
+    @Test
+    fun `test setting and getting customAttributes`() {
+        val testCustomAttributes = mutableMapOf<String, Any>(
+            "cus_attr_name" to "cus_attribute_value"
+        )
+        userContext.customAttributes = testCustomAttributes
+        assertEquals(testCustomAttributes, userContext.customAttributes)
     }
 
     @Test

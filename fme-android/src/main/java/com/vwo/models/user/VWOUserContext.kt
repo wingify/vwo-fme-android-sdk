@@ -21,7 +21,7 @@ import com.wingify.models.user.WingifyUserContext
  * Represents the context of a VWO user.
  *
  * This class encapsulates information about a user in the context of VWO, including their ID,
- * custom variables, and variation targeting variables.
+ * custom variables, custom attributes, and variation targeting variables.
  *
  * @deprecated Use [com.wingify.models.user.WingifyUserContext] for new integrations.
  */

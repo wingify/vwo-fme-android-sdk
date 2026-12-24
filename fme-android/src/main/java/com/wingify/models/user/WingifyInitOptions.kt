@@ -18,6 +18,7 @@ package com.wingify.models.user
 import android.content.Context
 import com.wingify.WingifyBuilder
 import com.wingify.constants.Constants
+import com.wingify.interfaces.IWingifySdkStateListener
 import com.wingify.interfaces.integration.IntegrationCallback
 import com.wingify.interfaces.networking.NetworkClientInterface
 import com.wingify.packages.segmentation_evaluator.evaluators.SegmentEvaluator
@@ -36,6 +37,9 @@ open class WingifyInitOptions {
     var sdkKey: String? = null
     var accountId: Int? = null
     var integrations: IntegrationCallback? = null
+
+    /** Optional: receives [com.wingify.SDKState] updates for init and panic latch changes. */
+    var sdkStateListener: IWingifySdkStateListener? = null
     var logger: Map<String, Any> = HashMap()
     var networkClientInterface: NetworkClientInterface? = null
     var segmentEvaluator: SegmentEvaluator? = null

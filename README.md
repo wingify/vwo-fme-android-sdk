@@ -306,16 +306,145 @@ To customize the SDK further, additional parameters can be passed to the `init()
 | `gatewayService`           | Configuration for integrating VWO Gateway Service.                                                                                                          | No           | Object   | See [Gateway](#gateway) section |
 | `isAliasingEnabled`        | Enables user aliasing. Requires a configured gateway.                                                                                                       | No           | Boolean  | `true`                          |
 | `logger`                   | Toggle log levels for more insights or for debugging purposes. You can also customize your own transport in order to have better control over log messages. | No           | Object   | See [Logger](#logger) section   |
-| `cachedSettingsExpiryTime` | Controls the duration (in milliseconds) the SDK uses cached settings before fetching new ones.                                                              | No           | Integer  | `60000`                         |
+| `cachedSettingsExpiryTime` | Controls the duration (in milliseconds) the SDK treats cached settings as fresh and skips the network fetch. Independent of the offline fallback: if a fetch fails, the last stored snapshot is served regardless of this value. | No           | Integer  | `0` (no cache reuse)            |
 | `batchMinSize`             | Uploads are triggered when the batch reaches this minimum size.                                                                                             | No           | Integer  | `10`                            |
 | `batchUploadTimeInterval`  | Specifies the time interval (in milliseconds) for periodic batch uploads.                                                                                   | No           | Integer  | `60000`                         |
 | `shouldTriggerIntegrationCallbackAlways` | When `true`, the integration callback is fired on every `getFlag()` call (including holdout, stored-decision, and feature-not-found paths). Defaults to `false`. | No | Boolean | `false` |
+| `sdkStateListener`         | Receives `SDKState` updates during initialization and later panic latch changes. See [SDK State Listener](#sdk-state-listener). Requires 1.105.0+.            | No           | IWingifySdkStateListener | See below          |
 
 Refer to the [official VWO documentation](https://developers.vwo.com/v2/docs/fme-android-install) for additional parameter details.
 
+### SDK State Listener
+
+`sdkStateListener` reports initialization progress as an `SDKState`, so a UI that must wait on init (a splash screen, an app-start gate) can react without keeping its own flags.
+
+| Event | When |
+| --- | --- |
+| `SDK_INITIALIZING` | `init()` was accepted and setup is running. |
+| `SDK_INITIALIZED` | Setup finished and the client is usable. Fires before `wingifyInitSuccess`. Fires again if panic clears later. |
+| `SDK_INIT_FAILED` | First init failed: missing `sdkKey`/`accountId`, settings that could not be loaded, or an exception. Fires before `wingifyInitFailed`. |
+| `SDK_TURNED_OFF` | Setup succeeded but panic (disable) mode is latched. The client still exists and `init` still succeeds; public APIs stay blocked until panic clears. |
+| `SDK_NOT_INITIALIZED` | The account was never initialized, or was cleared via `clearInstance` / `clearAllInstances`. Never reported as an init outcome. |
+
+A successful init produces `SDK_INITIALIZING` → `SDK_INITIALIZED`; a failed one produces `SDK_INITIALIZING` → `SDK_INIT_FAILED`. If the first settings already carry panic, the success path is `SDK_INITIALIZING` → `SDK_TURNED_OFF`.
+
+A failed first init does not start polling, and a later `init` for the same account may retry. A settings fetch or schema failure during polling never moves the state back to `SDK_INIT_FAILED`.
+
+All values are prefixed `SDK_` so the names read the same as the lifecycle status names used by the other VWO FME SDKs. Compare states by name (not `ordinal`), and treat the names as part of the public contract — they appear in your listener and in logs.
+
+> **NOTE:** Both `VWO` and `Wingify` use the same `com.wingify.SDKState` enum and the same `com.wingify.interfaces.IWingifySdkStateListener` interface. There is no `com.vwo` duplicate of either — legacy callers must import from the `com.wingify*` packages, even when calling through `VWO` / `VWOInitOptions`.
+
+> Both `sdkStateListener` and `getState` require SDK 1.105.0 or later. They work from legacy `VWOInitOptions` too, since it extends `WingifyInitOptions`.
+
+<details>
+<summary>VWO (com.vwo, legacy)</summary>
+
+```kotlin
+import com.wingify.interfaces.IWingifySdkStateListener
+
+val vwoInitOptions = VWOInitOptions()
+vwoInitOptions.sdkKey = SDK_KEY
+vwoInitOptions.accountId = ACCOUNT_ID
+vwoInitOptions.sdkStateListener = IWingifySdkStateListener { state -> Log.d("VWO", "state: $state") }
+```
+
+```java
+// Same option type: VWOInitOptions extends WingifyInitOptions.
+vwoInitOptions.setSdkStateListener(state -> Log.d("VWO", "state: " + state));
+```
+
+</details>
+
+<details>
+<summary>Wingify — recommended</summary>
+
+```kotlin
+import com.wingify.SDKState
+import com.wingify.interfaces.IWingifySdkStateListener
+
+val initOptions = WingifyInitOptions()
+initOptions.sdkKey = SDK_KEY
+initOptions.accountId = ACCOUNT_ID
+initOptions.sdkStateListener = IWingifySdkStateListener { state ->
+    when (state) {
+        SDKState.SDK_INITIALIZING -> showSplash()
+        SDKState.SDK_INITIALIZED -> showApp()
+        SDKState.SDK_TURNED_OFF -> showApp()   // client exists, APIs are blocked
+        SDKState.SDK_INIT_FAILED, SDKState.SDK_NOT_INITIALIZED -> showOfflineMode()
+    }
+}
+```
+
+```java
+// Java callers use the setter; the interface is a SAM type.
+initOptions.setSdkStateListener(state -> Log.d("VWO", "state: " + state));
+```
+
+</details>
+
+Things to know:
+
+- **Threading.** Events emitted before the initialization work is scheduled (including the replayed event for an account already initializing or already initialized) run on the thread that called `init`; the rest run on the SDK's background dispatcher. Hop to your own thread before touching UI.
+- **Panic updates arrive after init.** A successful init is the normal end of the sequence, with one exception: a later DaCDN panic latch emits `SDK_TURNED_OFF` and a panic clear emits `SDK_INITIALIZED` again. `clearInstance` / `clearAllInstances` still reset the state silently — use [`getState`](#sdk-state-query) for those.
+- **Throwing is safe.** A listener that throws is logged and ignored; it never fails the init or leaves the account stuck in `SDK_INITIALIZING`.
+- **Don't capture an `Activity` or `View`.** The listener lives on the init options, which the client holds, so it outlives the screen that started the init.
+- **Duplicate init.** A second `init` for an account that is already initializing receives `SDK_INITIALIZING` and an explicit failure on its own callback — the in-flight init is unaffected. Poll `getState` to observe completion, or reuse the client from the first call's callback. For an account that already initialized, the listener receives `SDK_INITIALIZED` (or `SDK_TURNED_OFF` while panic is latched) and the success callback fires immediately with the cached client.
+
+### SDK State Query
+
+`getState` reads the current `SDKState` on demand, as a pull alternative to `sdkStateListener`. Two forms: the static one that works with no client in hand (including mid-init), and the instance one for a client you already hold.
+
+<details>
+<summary>VWO (com.vwo, legacy) — static form is deprecated</summary>
+
+```kotlin
+val state = VWO.getState(accountId, sdkKey)   // static form
+val ownState = vwoClient.getState()           // instance form
+```
+
+```java
+SDKState state = VWO.getState(accountId, sdkKey);
+SDKState ownState = vwoClient.getState();
+```
+
+</details>
+
+<details>
+<summary>Wingify — recommended</summary>
+
+```kotlin
+// Static: works before a client exists, including while init is in flight.
+val state = Wingify.getState(accountId, sdkKey)
+
+// Instance: the state of the account this client was created for.
+val state = wingifyClient.getState()
+```
+
+```java
+SDKState state = Wingify.getState(accountId, sdkKey);
+SDKState ownState = wingifyClient.getState();
+```
+
+</details>
+
+Both return `SDK_NOT_INITIALIZED` for an account that was never initialized or was cleared via `clearInstance`. A failed first init reports `SDK_INIT_FAILED`, so it is distinguishable from an account that never started; `SDK_TURNED_OFF` means setup succeeded and panic is latched. Both are safe to call from any thread and never block; polling from a background thread is supported.
+
+The instance form is bound to the account the client was created for, not to the options object you passed in. Mutating `accountId`/`sdkKey` on a reused options object afterwards does not change what `wingifyClient.getState()` reports.
+
+### Cached Settings and Offline Startup
+
+The SDK stores the last settings snapshot it fetched, so a device that starts without a network can still evaluate flags instead of failing to initialize.
+
+- **Fetch fails (offline, DNS failure, timeout, server error):** the last stored snapshot is served, so `init` succeeds and flags evaluate from it. This applies even when `cachedSettingsExpiryTime` is `0` (the default) or the stored snapshot has already expired.
+- **No snapshot and no network:** there is nothing to serve, so `init` fails with `SDK_INIT_FAILED` and polling is not started. A later `init` may retry.
+- **`cachedSettingsExpiryTime`** only controls whether a *fresh* snapshot skips the network fetch. It does not gate the offline fallback.
+- **`clearInstance` / `clearAllInstances`** clear the in-memory client, not the stored settings snapshot.
+
+A snapshot served this way is used for evaluation only; polling continues to retry in the background once the client is running, and a newer snapshot replaces it.
+
 ### User Context
 
-The `context` object uniquely identifies users and is crucial for consistent feature rollouts. A typical `context` includes an `id` for identifying the user. It can also include other attributes that can be used for targeting and segmentation, such as `customVariables`.
+The `context` object uniquely identifies users and is crucial for consistent feature rollouts. A typical `context` includes an `id` for identifying the user. It can also include other attributes that can be used for targeting and segmentation, such as `customVariables` and `customAttributes`.
 
 #### Parameters Table
 
@@ -324,7 +453,8 @@ The following table explains all the parameters in the `context` object:
 | **Parameter**     | **Description**                                                            | **Required** | **Type** | **Example**                      |
 | ----------------- | -------------------------------------------------------------------------- | ------------ | -------- | -------------------------------- |
 | `id`              | Unique identifier for the user.                                            | Yes          | String   | `'unique_user_id'`               |
-| `customVariables` | Custom attributes for targeting.                                           | No           | Object   | `mutableMapOf("age" to 25))`     |
+| `customVariables` | Custom variables for pre-segmentation targeting.                           | No           | Object   | `mutableMapOf("age" to 25)`      |
+| `customAttributes` | Account custom attributes for pre-segmentation. Keys should match the allow-list from settings. Validated values are also sent automatically on `vwo_variationShown` for post-segmentation. | No | Object | `mutableMapOf("cus_attr_name" to "cus_attribute_value")` |
 | `shouldUseDeviceIdAsUserId`  | Use device ID as user ID when user ID is not provided.                  | No           | Boolean  | `true`                           |
 | `hasConsented`    | Whether the user has consented to data being sent to VWO. Defaults to `true`. When `false`, the SDK is no-op for that user. Assigning this field only updates the flag. Call `setHasConsented(context, false)` to withdraw and delete stored decisions when the user is identifiable; without `id` or `shouldUseDeviceIdAsUserId`, consent is withdrawn immediately and storage wipes on the first later gated call after identification (warning logged). Setting `true` does not restore deleted data. | No | Boolean | `true` |
 
@@ -341,6 +471,9 @@ context.id = USER_ID
 context.customVariables = mutableMapOf(
     "age" to 25,
     "location" to "US"
+)
+context.customAttributes = mutableMapOf(
+    "cus_attr_name" to "cus_attribute_value"
 )
 context.hasConsented = true
 
@@ -368,6 +501,9 @@ context.id = USER_ID
 context.customVariables = mutableMapOf(
     "age" to 25,
     "location" to "US"
+)
+context.customAttributes = mutableMapOf(
+    "cus_attr_name" to "cus_attribute_value"
 )
 context.hasConsented = true
 
@@ -412,6 +548,22 @@ client.setHasConsented(userContext, false)
 WingifyUserContext userContext = new WingifyUserContext();
 userContext.setId("user_123");
 client.setHasConsented(userContext, false);
+```
+
+#### Custom Attributes
+
+Use `customAttributes` when targeting is based on account-level custom attributes configured in VWO (segment operator: `custom_attribute`).
+
+- **Pre-segmentation:** Keys and values are evaluated like custom variables (same operators: equality, `gt`/`lt`, `wildcard`, `regex`, `inlist`, etc.).
+- **Allow-list:** Keys should be present in the `customAttributes` list returned in settings. Unknown keys are ignored (with a warning). Providing a subset of allow-listed keys is valid.
+- **Post-segmentation:** Unlike `customVariables` (which require `postSegmentationVariables`), validated custom attributes are attached automatically to the `vwo_variationShown` visitor props when a variation is shown.
+- **With custom variables:** A segment leaf may include both `custom_variable` and `custom_attribute`; both conditions must pass (AND).
+
+```kotlin
+val userContext = VWOUserContext()
+userContext.id = "user_123"
+userContext.customVariables = mutableMapOf("cus_variable_name" to "cus_variable_value")
+userContext.customAttributes = mutableMapOf("cus_attr_name" to "cus_attribute_value")
 ```
 
 #### Device ID Configuration

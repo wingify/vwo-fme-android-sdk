@@ -229,11 +229,15 @@ open class WingifyBuilder(private val options: WingifyInitOptions) {
      * Sets the settings manager for the VWO instance.
      * @return The instance of this builder.
      */
-    fun setSettingsManager(): WingifyBuilder {
-        if (options == null) {
-            return this
-        }
-        settingFileManager = SettingsManager(options)
+    fun setSettingsManager(): WingifyBuilder = setSettingsManager(options.accountId, options.sdkKey)
+
+    /**
+     * Sets the settings manager, binding it to an already-frozen account identity.
+     * init() passes the identity it snapshotted so the manager cannot drift from the client.
+     * @return The instance of this builder.
+     */
+    internal fun setSettingsManager(accountId: Int?, sdkKey: String?): WingifyBuilder {
+        settingFileManager = SettingsManager(options, accountId, sdkKey)
         return this
     }
 

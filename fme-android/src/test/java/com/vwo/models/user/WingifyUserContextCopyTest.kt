@@ -29,6 +29,7 @@ class WingifyUserContextCopyTest {
         val original = WingifyUserContext().apply {
             id = "user-1"
             customVariables["tier"] = "gold"
+            customAttributes["plan"] = "pro"
             variationTargetingVariables["region"] = "US"
             postSegmentationVariables = listOf("age")
             bucketingSeed = "seed-1"
@@ -40,16 +41,21 @@ class WingifyUserContextCopyTest {
         }
 
         val copy = original.clone()
+        assertEquals("pro", copy.customAttributes["plan"])
         copy.customVariables["tier"] = "silver"
+        copy.customAttributes["plan"] = "free"
         copy.variationTargetingVariables["region"] = "EU"
 
         assertEquals("gold", original.customVariables["tier"])
+        assertEquals("pro", original.customAttributes["plan"])
+        assertEquals("free", copy.customAttributes["plan"])
         assertEquals("US", original.variationTargetingVariables["region"])
         assertEquals("user-1", copy.id)
         assertEquals("seed-1", copy.bucketingSeed)
         assertEquals(false, copy.hasConsented)
         assertEquals(false, original.hasConsented)
         assertNotSame(original.customVariables, copy.customVariables)
+        assertNotSame(original.customAttributes, copy.customAttributes)
         assertNotSame(original.variationTargetingVariables, copy.variationTargetingVariables)
         assertEquals("IN", copy.vwo?.location?.get("country"))
     }
